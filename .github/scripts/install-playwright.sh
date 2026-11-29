@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# The Azure Ubuntu mirror can spend the entire job budget downloading WebKit
-# dependencies. Use Ubuntu's archive while retaining apt's signature checks.
 if [[ "${RUNNER_OS:-}" == "Linux" ]]; then
   # Playwright's dependencies come from Ubuntu. A failing Microsoft feed on
   # hosted images otherwise aborts apt-get update before installation starts.
@@ -22,16 +20,16 @@ if [[ "${RUNNER_OS:-}" == "Linux" ]]; then
       fi
     done
   fi
-  # Hosted images also use mirror+file URIs. Updating only .sources leaves
-  # that indirection free to select Azure again.
-  if [[ -f /etc/apt/apt-mirrors.txt ]]; then
-    printf '%s\n' 'https://archive.ubuntu.com/ubuntu/' |
-      sudo tee /etc/apt/apt-mirrors.txt >/dev/null
-  fi
+  # A single unreachable mirror can exhaust the job before browsers are installed.
+  # APT tries either public mirror first, then the Ubuntu archive as a fallback.
+  {
+    printf '%s\tpriority:1\n' 'https://mirrors.edge.kernel.org/ubuntu/' 'https://mirror.math.princeton.edu/pub/ubuntu/'
+    printf '%s\n' 'https://archive.ubuntu.com/ubuntu/'
+  } | sudo tee /etc/apt/apt-mirrors.txt >/dev/null
   for sources in /etc/apt/sources.list /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
     if [[ -f "$sources" ]]; then
-      sudo sed -i \
-        's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g; s|https://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
+      sudo sed -E -i \
+        's#https?://(azure\.)?archive\.ubuntu\.com/ubuntu/?([[:space:]]|$)#mirror+file:/etc/apt/apt-mirrors.txt\2#g' \
         "$sources"
     fi
   done

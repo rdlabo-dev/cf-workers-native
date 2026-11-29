@@ -59,6 +59,26 @@ npm run test:upstream -- hono-jsx-ssr ios <simulator-UUID>
 These fixtures use the public SDK products without Capacitor application setup.
 See their READMEs for commands, prerequisites and evidence limits.
 
+### Authenticated screen recovery
+
+From the repository root, build the library and prepare the pinned Better Auth Worker. The test creates a local D1 database when it starts.
+
+```sh
+npm install
+npm run build
+npm install --prefix demo
+node demo/tests/upstream/flare-stack-blog/prepare.mjs
+```
+
+Run the command for your booted test device. Set `IOS_SIMULATOR_UDID` to its UUID, or set `ANDROID_SERIAL` if the emulator uses a different serial.
+
+```sh
+node demo/tests/native-embedding/session-recovery.mjs ios "${IOS_SIMULATOR_UDID:?Set IOS_SIMULATOR_UDID}"
+node demo/tests/native-embedding/session-recovery.mjs android "${ANDROID_SERIAL:-emulator-5554}"
+```
+
+Both hosts use local HTTPS and a test account. The iOS probe terminates the visible document's WebContent process. Android uses the Debug consumer and Java 21. The test checks that reopening the screen after renderer loss restores the same user and saved row, with exactly one sign-in and one write.
+
 <a id="native-checks"></a>
 
 ## Capacitor native checks

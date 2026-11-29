@@ -12,11 +12,11 @@ compatibility. Local API completion continues independently with the limits belo
 
 ## Native hosts
 
-| Host              | Scope                                                                                                                                                                                     |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| iOS embedding     | 0.1.7 `WorkersIOS` SwiftPM product for UIKit/SwiftUI. Close before removing a UIKit controller; SwiftUI dismantling closes automatically.                                                 |
-| Android embedding | Maven Central SDK `io.github.rdlabo:cf-workers-native-android:0.1.7`. Requires WebView `MULTI_PROFILE`; one SDK screen at a time, with persistent SDK cookies isolated from host cookies. |
-| Capacitor         | Existing Capacitor 8 integration, verified with 8.5.3; use this path for general native plugins.                                                                                          |
+| Host              | Scope                                                                                                                                                                               |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| iOS embedding     | `WorkersIOS` SwiftPM product for UIKit/SwiftUI. Close before removing a UIKit controller; SwiftUI dismantling closes automatically.                                                 |
+| Android embedding | Maven Central SDK `io.github.rdlabo:cf-workers-native-android`. Requires WebView `MULTI_PROFILE`; one SDK screen at a time, with persistent SDK cookies isolated from host cookies. |
+| Capacitor         | Existing Capacitor 8 integration, verified with 8.5.3; use this path for general native plugins.                                                                                    |
 
 The npm Preview uses the name `cf-workers-native`; use the exact version
 and matching native dependencies in the [dependency matrix](native-embedding.md#dependency-setup). Use the documented compatible JS/native dependency set; they are not included in the earlier

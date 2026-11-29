@@ -135,7 +135,8 @@ requires a verified namespace, release signing key and explicit publication.
 Run the independent consumer suite against an exact registry version:
 
 ```sh
-CONSUMER_PACKAGE=cf-workers-native@0.1.5 npm run test:package
+release_version=$(npm view cf-workers-native@latest version)
+CONSUMER_PACKAGE="cf-workers-native@$release_version" npm run test:package
 ```
 
 This downloads the published tarball instead of packing the checkout. The same
@@ -149,9 +150,9 @@ For native acceptance from a fresh registry installation, prepare once, then run
 the ordinary Worker onboarding flow on each booted simulator/emulator:
 
 ```sh
-CONSUMER_VERSION=0.1.5 npm run test:events:native:prepare --prefix demo
-node demo/tests/experiments/published-package/native.mjs ios <simulator-uuid>
-node demo/tests/experiments/published-package/native.mjs android <emulator-serial>
+CONSUMER_VERSION=$(npm view cf-workers-native@latest version) npm run test:events:native:prepare --prefix demo
+node demo/tests/experiments/published-package/native.mjs ios "${IOS_SIMULATOR_UDID:?Set IOS_SIMULATOR_UDID}"
+node demo/tests/experiments/published-package/native.mjs android "${ANDROID_SERIAL:-emulator-5554}"
 ```
 
 Run these commands serially: the consumer shares its generated web directory.

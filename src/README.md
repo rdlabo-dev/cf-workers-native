@@ -26,14 +26,12 @@ shared/                 Cross-domain initialization, codecs and wire helpers
 The `ios` and `android` entries add SDK-owned native lifecycle handling to the
 shared runtime. The `capacitor` entry exposes the Capacitor and Fetch-only runtime.
 There is no bare package-root runtime entry.
-See [host selection](../README.md#get-your-app-onto-your-phone). Other public entry points
+See [host selection](../docs/build-setup.md#choose-the-runtime-entry). Other public entry points
 follow these roles: `tooling/vite`, `tooling/esbuild`, `shared/contracts`, `shared/contracts/testing`,
 `cloudflare/workers`, `cloudflare/workers/testing`, `cloudflare/bindings/kv`,
 `cloudflare/bindings/kv/testing`, `cloudflare/apis/types`, and `browser/isolated`.
 `environment` exposes host detection. The iOS and Android embedding entries are
-not included in the earlier `workers-capacitor@0.1.1` Preview. The renamed
-`cf-workers-native@0.1.2` Preview includes them; install it once published and
-use matching native dependencies.
+not included in the earlier `workers-capacitor@0.1.1` Preview. For the current package, use the [matching JavaScript and native dependencies](../docs/native-embedding.md#dependency-setup).
 
 Folder presence does not establish complete API support; see the
 [compatibility limits](../docs/compatibility.md).
