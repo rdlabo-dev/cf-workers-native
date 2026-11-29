@@ -12,8 +12,7 @@ You will build the web assets in your web project, add the native SDK to your
 app, then open and close a Workers screen through its native API. The SDK resolves
 Capacitor internally; your native app does not need Capacitor configuration or CLI commands.
 
-**0.1.7:** install `cf-workers-native@0.1.7` with matching
-[native dependencies](#dependency-setup). Android requires WebView `MULTI_PROFILE`
+Install the [matching JavaScript and native dependencies](#dependency-setup). Android requires WebView `MULTI_PROFILE`
 support. Use the same release for JavaScript and the native SDK.
 
 ## Shared web build
@@ -87,48 +86,38 @@ There is one npm package, `cf-workers-native`. Its `/ios`, `/android` and `/capa
 entries are subpath imports, not separate npm packages. There is no bare package-root runtime entry. `WorkersIOS` is a SwiftPM product;
 `io.github.rdlabo:cf-workers-native-android` is an Android Maven artifact.
 
-Install the npm Preview in the web project. The `latest` tag includes 0.x Preview releases:
+For a standalone iOS or Android host, pin the JavaScript package and native SDK to the same release. Capacitor apps receive the Android implementation through npm. Standalone Android hosts use Maven Central.
 
-```sh
-npm install --save-exact cf-workers-native@0.1.7
-```
-
-Use the dependency set below. npm 0.1.7 and SwiftPM `v0.1.7` share the release
-commit. For Capacitor, npm includes the matching Android native implementation.
-The standalone Android SDK is published separately to Maven Central for the same version:
-
-| Component  | Dependency                                         |
-| ---------- | -------------------------------------------------- |
-| JavaScript | `cf-workers-native@0.1.7`                          |
-| iOS        | SwiftPM tag `v0.1.7`, product `WorkersIOS`         |
-| Android    | `io.github.rdlabo:cf-workers-native-android:0.1.7` |
-
-For local SDK development, create a JavaScript package tarball from the matching checkout:
-
-```sh
-# In the SDK checkout:
-npm install
-npm pack
-
-# In the web project:
-npm install /path/to/cf-workers-native/cf-workers-native-0.1.7.tgz
-```
-
-`npm pack` runs the build through `prepack`; the filename above uses the current
-source version. Install the tarball rather than the checkout directory to avoid
-a symlink back into the SDK tree, which can create recursive paths for apps inside
-that checkout. Use the same Git revision for the iOS Swift package and Android publication. Installing the published
-`workers-capacitor@0.1.1` does not provide these entry points.
+| Component  | Published dependency                                                |
+| ---------- | ------------------------------------------------------------------- |
+| JavaScript | `npm install --save-exact cf-workers-native@0.1.8`                  |
+| iOS        | SwiftPM tag `v0.1.8`, product `WorkersIOS`                          |
+| Android    | Maven coordinate `io.github.rdlabo:cf-workers-native-android:0.1.8` |
 
 When migrating from the old npm package, remove the `workers-capacitor` dependency before installing `cf-workers-native`; see the [migration steps](integration.md#migrating-from-the-old-npm-package). Keep only the renamed package in the web project.
 
 The native project consumes generated assets and native dependencies only.
 The source checkout's npm and build tools belong in the web build or CI.
 
+### Install a local SDK tarball
+
+From the SDK checkout, set `web_project` to your application's package directory. Keep the archive in the application so future npm installs can resolve its local file dependency.
+
+```sh
+web_project=/absolute/path/to/web-project
+npm install
+pack_dir="$web_project/vendor"
+mkdir -p "$pack_dir"
+package_file=$(npm pack --silent --pack-destination "$pack_dir")
+(cd "$web_project" && npm install "./vendor/$package_file")
+```
+
+`npm pack` builds the SDK through `prepack` and prints the archive name for this checkout. Installing the archive avoids a recursive symlink when the web project lives inside the SDK tree. For standalone embedding, build the Swift package or local Maven publication from the same revision.
+
 ## iOS
 
 Add `https://github.com/rdlabo-dev/cf-workers-native` as a Swift package pinned to
-tag `v0.1.7` for npm 0.1.7 (or the matching revision for a source build), and select the `WorkersIOS` product. The existing `v0.1.2` tag predates the package rename; use `v0.1.7` for this release. Use Xcode 26 /
+the tag in the [dependency matrix](#dependency-setup), or the matching commit for a source build. Select the `WorkersIOS` product. Use Xcode 26 /
 Swift 6.2 or newer, as required by the native dependency toolchain.
 Add your generated assets as a folder resource, for example `WorkerWeb`, then
 create the controller from that directory on the main actor:
@@ -172,18 +161,14 @@ from JavaScript. Explicit closure cancels the pending startup notification.
 Add the SDK's Android Maven publication to your app's dependencies and include
 the generated web directory under `src/main/assets/`, for example `worker-web`.
 The publication resolves Capacitor and its other native dependencies.
-Use `io.github.rdlabo:cf-workers-native-android:0.1.7` with npm 0.1.7.
-Older Maven artifacts are not substitutes for the matching native bridge.
+Use the Maven coordinate in the [dependency matrix](#dependency-setup).
 For local SDK development, use the matching source revision and the
 [local publication workflow](development.md#android-maven-publication).
 Use Java 21 and Android SDK 36, with `ANDROID_HOME` pointing to the installed SDK.
 Include `google()` and `mavenCentral()` in your app's dependency repositories.
-The Groovy dependency is:
+Add that coordinate as an `implementation` dependency and configure the Android module:
 
 ```groovy
-dependencies {
-    implementation 'io.github.rdlabo:cf-workers-native-android:0.1.7'
-}
 android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_21
@@ -265,24 +250,4 @@ framework flow has also been exercised inside these embedding hosts.
 
 ### Authenticated screen recovery
 
-On iOS 26.5 and Android API 35 the independent embedding hosts sign in to the
-pinned Better Auth fixture and save one database row. The server checks the
-session on every screen opening. Closing and reopening the screen preserves
-the same user. After termination of the visible WebView renderer, reopening
-also shows the saved row. The server observes one sign-in and one write in
-total. On iOS the host closes the affected controller and creates a new one.
-On Android the SDK returns to the host Activity, which opens a new SDK screen.
-
-To reproduce, install the root and demo dependencies, build the package and
-prepare the [upstream authentication fixture](../demo/tests/upstream/flare-stack-blog/README.md).
-With the simulator or emulator booted, run the corresponding command:
-
-```sh
-node demo/tests/native-embedding/session-recovery.mjs ios <simulator-udid>
-node demo/tests/native-embedding/session-recovery.mjs android <emulator-serial>
-```
-
-Both runs use a local HTTPS issuer, a test account and an isolated D1 database.
-The Android run requires the Debug consumer and Java 21. The iOS probe targets
-the visible document's WebContent process in the simulator. These scenarios
-verify host-assisted recovery after a completed write.
+After a completed save, reopening the embedded screen preserves the signed-in user and the saved data. If the WebView renderer terminates, the iOS host closes the affected controller and creates a new one. On Android, control returns to the host Activity, which opens a new SDK screen. The acceptance test verified one sign-in and one write across recovery on iOS 26.5 and Android API 35. See the [authenticated recovery test](../demo/tests/README.md#authenticated-screen-recovery) to reproduce it.

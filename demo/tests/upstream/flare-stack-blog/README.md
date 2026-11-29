@@ -16,7 +16,7 @@ A separate acceptance page uses Better Auth 1.7.6 from the upstream lockfile and
 Worker auth handler with a verified local test account. Set the server's
 `BETTER_AUTH_URL` and the client's `baseURL` to the canonical HTTPS Worker
 origin. In the native document, route that client's auth requests through the
-local document path. For example, with the bridge changes in this checkout:
+local document path. For example:
 
 ```js
 const origin = "https://your-worker.example";
@@ -43,30 +43,44 @@ cache; these checks establish database-backed revocation only. A second scenario
 expires the D1 session while the app is stopped. The relaunched app sees an
 anonymous session and receives HTTP 401 from the protected page.
 
-The same test isolates the earlier anonymous-session failure. Direct HTTPS
-requests both returned 200 at the server. The WebView could read the response
-only when the test endpoint sent credentialed CORS headers for its exact
-origin. The configured sign-in flow uses same-origin fetches throughout.
+Direct cross-origin requests require credentialed CORS headers for the WebView's exact origin.
 
-Run the configured acceptance with the same prepared upstream checkout and
-native shell as the original article test. Use `session.native.test.mjs` in
-place of `native.test.mjs` for either platform. The iOS shell must include
-the updated native plugin and the Android build must include the updated
-document service worker. To refresh a shell that already has an older local
-package installed, run these commands from the repository root:
+## Run the tests
+
+From the repository root, prepare the original Worker and build its pinned dependencies:
 
 ```sh
+npm install
 npm run build
+npm install --prefix demo
+node demo/tests/upstream/flare-stack-blog/prepare.mjs
+```
+
+Run the article scenario in Chromium and WebKit:
+
+```sh
+node --test demo/tests/upstream/flare-stack-blog/browser.test.mjs
+```
+
+For native runs, install the checkout's package in the shared Capacitor test shell. Set `IOS_SIMULATOR_UDID` to a booted simulator's UUID, or `ANDROID_SERIAL` to the emulator serial. Run one scenario at a time. Each native run resets the test app's data.
+
+```sh
+npm install --prefix demo/opennext
 pack_dir=$(mktemp -d)
 package_file=$(npm pack --silent --pack-destination "$pack_dir")
 npm install --prefix demo/opennext --no-save --package-lock=false "$pack_dir/$package_file"
 ```
 
+**Article and navigation** (see the [iOS limitation](#ios-limitation)):
+
 ```sh
-node demo/tests/upstream/flare-stack-blog/prepare.mjs
-node --test demo/tests/upstream/flare-stack-blog/browser.test.mjs
-UPSTREAM_PLATFORM=ios UPSTREAM_DEVICE=<simulator-udid> node --test demo/tests/upstream/flare-stack-blog/native.test.mjs
-UPSTREAM_PLATFORM=android UPSTREAM_DEVICE=<emulator-id> node --test demo/tests/upstream/flare-stack-blog/native.test.mjs
+UPSTREAM_PLATFORM=ios UPSTREAM_DEVICE="${IOS_SIMULATOR_UDID:?Set IOS_SIMULATOR_UDID}" node --test demo/tests/upstream/flare-stack-blog/native.test.mjs
+UPSTREAM_PLATFORM=android UPSTREAM_DEVICE="${ANDROID_SERIAL:-emulator-5554}" node --test demo/tests/upstream/flare-stack-blog/native.test.mjs
 ```
 
-Install root/demo dependencies and build the library first; native tests also need `demo/opennext` dependencies. Run tests sharing that native shell serially. Each run resets the test app's data.
+**Configured Better Auth session**, including process restart, expiry and logout:
+
+```sh
+UPSTREAM_PLATFORM=ios UPSTREAM_DEVICE="${IOS_SIMULATOR_UDID:?Set IOS_SIMULATOR_UDID}" node --test demo/tests/upstream/flare-stack-blog/session.native.test.mjs
+UPSTREAM_PLATFORM=android UPSTREAM_DEVICE="${ANDROID_SERIAL:-emulator-5554}" node --test demo/tests/upstream/flare-stack-blog/session.native.test.mjs
+```

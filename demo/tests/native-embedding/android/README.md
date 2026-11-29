@@ -10,7 +10,7 @@ node run.mjs emulator-5554
 
 The runner uses the repository's Gradle wrapper to publish the SDK into `build/maven`, then builds the consumer without including the SDK source project. Dependencies resolve from the published AAR, POM/Gradle metadata, and Maven Central. Set `JAVA_HOME` to Java 21 and configure `ANDROID_HOME` (or `local.properties`) for your SDK installation.
 
-After a release reaches Maven Central, run `WORKERS_ANDROID_VERSION=0.1.2 node run.mjs emulator-5554 --central`
+After a release reaches Maven Central, run `WORKERS_ANDROID_VERSION=$(npm view cf-workers-native@latest version) node run.mjs emulator-5554 --central`
 to verify the released coordinate using the same acceptance checks. This skips
 local SDK publication and removes the local Maven repository from dependency
 resolution; only Google and Maven Central are used.

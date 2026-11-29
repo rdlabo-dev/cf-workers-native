@@ -7,9 +7,9 @@ Only the native bootstrap imports `cf-workers-native/capacitor`.
 Run from the repository root, with the target devices already booted:
 
 ```sh
-CONSUMER_VERSION=0.1.8 npm run test:events:native:prepare --prefix demo
-node demo/tests/experiments/published-package/native.mjs ios <simulator-uuid>
-node demo/tests/experiments/published-package/native.mjs android <emulator-serial>
+CONSUMER_VERSION=$(npm view cf-workers-native@latest version) npm run test:events:native:prepare --prefix demo
+node demo/tests/experiments/published-package/native.mjs ios "${IOS_SIMULATOR_UDID:?Set IOS_SIMULATOR_UDID}"
+node demo/tests/experiments/published-package/native.mjs android "${ANDROID_SERIAL:-emulator-5554}"
 ```
 
 Run serially. Preparation verifies the npm registry SHA-512 integrity and records
