@@ -196,3 +196,16 @@ export function workerSource(
 export const globalsInjectPath = fileURLToPath(
   new URL("../shared/globals/inject.js", import.meta.url),
 );
+
+export function offlineSource(entry: string) {
+  return `import { installNodeGlobals } from ${JSON.stringify(globalsPath)};
+export default {offline:true, requiresRemote:false, createWorker(){ throw new Error("Offline bindings require direct execution"); }, async loadDirect(env,deferStartUntilFetch){
+  const dispose = installNodeGlobals();
+  try {
+    const handler = (await import(${JSON.stringify(entry)})).default();
+    try { if(!deferStartUntilFetch) handler.start(env ?? {}); } catch(error){ handler.close(); throw error; }
+    return {handler, dispose() { try { handler.close(); } finally { dispose(); } }};
+  }
+  catch (error) { dispose(); throw error; }
+}};`;
+}

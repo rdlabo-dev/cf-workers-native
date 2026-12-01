@@ -4,8 +4,11 @@ export interface DocumentRequest {
   method: string;
   headers: Record<string, string>;
   body?: ArrayBuffer;
+  document?: boolean;
+  omitCredentials?: boolean;
 }
 export interface DocumentRuntime {
+  readonly offline?: boolean;
   ready: Promise<unknown>;
   fetch: typeof fetch;
 }
@@ -54,6 +57,9 @@ export function installDocumentHost(runtime: DocumentRuntime, baseURL: string) {
     )
       throw new TypeError("Document request is outside the local origin");
     const headers = new Headers(request.headers);
+    // A WKURLSchemeTask for the custom Capacitor scheme can omit Fetch Metadata.
+    if (runtime.offline && request.document && !headers.has("sec-fetch-mode"))
+      headers.set("sec-fetch-mode", "navigate");
     headers.delete("if-none-match");
     headers.delete("if-modified-since");
     const target = new URL(url.pathname + url.search, baseURL).href;
@@ -61,6 +67,7 @@ export function installDocumentHost(runtime: DocumentRuntime, baseURL: string) {
     // observed Origin/Sec-Fetch-* headers before the Workers runtime sees them.
     const response = await runtime.fetch(target, {
       method: request.method,
+      ...(request.omitCredentials ? { credentials: "omit" } : {}),
       headers,
       body: request.body,
       redirect: "manual",
@@ -86,7 +93,6 @@ export function installDocumentHost(runtime: DocumentRuntime, baseURL: string) {
       id?: string;
       action?: "pull" | "cancel";
       streamId?: string;
-      document?: boolean;
       follow?: boolean;
       redirectCount?: number;
     },
@@ -122,12 +128,13 @@ export function installDocumentHost(runtime: DocumentRuntime, baseURL: string) {
         stream.reading = false;
       }
     }
+    const uploadLimit = maxDocumentUpload(runtime.offline);
     if (
       typeof input.body === "string"
-        ? input.body.length > Math.ceil(maxDocumentUpload / 3) * 4
-        : (input.body?.byteLength ?? 0) > maxDocumentUpload
+        ? input.body.length > Math.ceil(uploadLimit / 3) * 4
+        : (input.body?.byteLength ?? 0) > uploadLimit
     )
-      throw new RangeError("Document upload exceeds 8 MiB");
+      throw new RangeError("Document upload exceeds " + uploadLimit + " bytes");
     const id = input.id ?? crypto.randomUUID();
     const controller = new AbortController();
     requests.set(id, controller);

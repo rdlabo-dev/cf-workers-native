@@ -72,6 +72,8 @@ Choose the smallest integration that preserves the application:
 - **Worker returning HTML (Hono/TSX, Workers Express, OpenNext):** use native document rendering with `render`. Preserve its router and rendering where supported.
 - **Cloud-dependent requests:** configure remote execution and inspect the build report. Keep the existing handler unchanged. Whole-Worker remote dispatch is a compatibility fallback; it does not require fetching every client asset remotely. Bundle the framework’s public client output where safe, and verify asset requests separately.
 
+For a mobile edition that runs its Worker, database and attachments on the device, follow the [offline installation and build steps](offline.md#install-and-build-the-mobile-app). This edition can use a logical HTTPS origin on first launch.
+
 ## 2. Install Capacitor and this package
 
 Use Capacitor 8 and compatible platform packages. Prepare the platform SDKs using [Capacitor's installation guide](https://capacitorjs.com/docs/getting-started). In the application package (reuse its existing Capacitor configuration if any):

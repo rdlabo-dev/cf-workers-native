@@ -140,7 +140,7 @@ replacement is required. The two-WebView lifecycle is internal to the adapter.
 This is a Preview release. Document rendering is native-only; ordinary browser/Electron/
 Tauri document startup is not implemented. Existing browser Fetch-only behavior
 is unchanged. Response bodies are pulled in bounded chunks; document uploads
-remain buffered with an 8 MiB limit. HTTP caching is disabled for
+are buffered up to 8 MiB per request, or 32 MiB in offline mode. HTTP caching is disabled for
 Worker responses. External redirects are rejected. On iOS, the page-side Fetch
 bridge models redirect metadata with JavaScript properties rather than browser
 internal Response slots. The iOS multipart form supplement covers same-window

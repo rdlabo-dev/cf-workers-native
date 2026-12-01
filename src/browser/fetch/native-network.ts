@@ -48,7 +48,9 @@ export function setNativeCall(call: NativeCall | undefined) {
 
 /** Native bridge detection; ordinary browsers retain their browser transport. */
 export function getNativeCall(): NativeCall | undefined {
-  if (overrideCall) return overrideCall;
+  return overrideCall ?? platformNativeCall();
+}
+export function platformNativeCall(): NativeCall | undefined {
   const host = getHostCall();
   if (host) return host;
   const bridge = (

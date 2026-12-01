@@ -20,6 +20,12 @@ it("bootstraps host globals only for the explicit static Worker route", () => {
   );
 });
 
+it("requires a configured Worker before enabling offline execution", () => {
+  expect(() => workersCapacitorPlugin({ execution: "offline" })).toThrow(
+    "Offline execution requires a Worker entry",
+  );
+});
+
 it("always bootstraps globals in the private Worker build", () => {
   const plugins = workersCapacitorPlugin({ worker: "worker.ts" });
   const buildPlugin = plugins.find(

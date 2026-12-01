@@ -3,6 +3,7 @@ import "./form-body.js";
 import "./links.js";
 import { documentConfig, isDocumentURL } from "./page-config.js";
 import { FetchRuntime } from "../../cloudflare/workers/runtime.js";
+import { omitsRequestCredentials } from "../request/index.js";
 
 // Experiment only: keep native document navigation, but carry fetch bytes and
 // redirect policy through a script-message bridge before WebKit serializes them.
@@ -36,6 +37,7 @@ class PageFetch extends FetchRuntime {
       stream: true,
       method: request.method,
       headers: Object.fromEntries(request.headers),
+      ...(omitsRequestCredentials(request) ? { omitCredentials: true } : {}),
       ...(encoded === undefined ? {} : { body: encoded }),
     });
     if (result.error) throw new TypeError(result.error);
@@ -186,6 +188,7 @@ globalThis.fetch = async (input, init) => {
           : await readDocumentBody(request),
       signal: request.signal,
       redirect: request.redirect,
+      credentials: request.credentials,
     });
   }
 };

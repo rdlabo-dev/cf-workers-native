@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "typecheck:offline-fixture": "tsc -p offline-fixture"
   },
   "dependencies": {
     "hono": "^4.11.9",
@@ -13,6 +14,7 @@
     "react-dom": "^19.2.4"
   },
   "devDependencies": {
+    "pdfjs-dist": "6.5.438",
     "void": "1.1.12",
     "vite": "^8.0.10",
     "typescript": "^7.0.2",

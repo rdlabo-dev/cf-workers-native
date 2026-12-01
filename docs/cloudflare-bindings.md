@@ -1,10 +1,6 @@
 # Cloudflare bindings in Capacitor
 
-This is HTTP request dispatch, not a client implementation of Cloudflare services.
-The build detects cloud dependencies and sends the original request to the
-existing deployed Worker **before local application handlers run**. The Worker
-uses its own bindings, credentials, RPC, storage and lifecycle. There is no generic
-public binding proxy, client credential bundle, automatic retry or offline queue.
+The default network mode sends each request that depends on cloud resources to the deployed Worker before local handlers run. The deployed Worker uses its own bindings, credentials and lifecycle. Choose [offline execution](offline.md) to run supported bindings and jobs on the device.
 
 ## Remote services
 
@@ -66,7 +62,7 @@ state, additional exports, middleware and error handling. Review the generated
 ### Choosing execution
 
 The Vite and esbuild plugins accept two forms of `execution`: a whole-Worker
-mode (`"network"` or `"local"`), or an array of route permissions. Set it on the
+mode (`"network"`, `"local"` or `"offline"`), or an array of route permissions. Set it on the
 build plugin, not on the runtime's `workersCapacitor()` call.
 
 | Form                                        | Behavior                                                                                                                                                        |
@@ -74,6 +70,7 @@ build plugin, not on the runtime's `workersCapacitor()` call.
 | `execution: "network"` (default)            | Execute the entire Worker on the deployed server. Its implementation is excluded from the client Worker graph.                                                  |
 | `execution: [{ method: "GET", path: "/" }]` | Permit selected route implementations and retained dependencies to ship to the device. Server dependencies and uncertain boundaries still keep requests remote. |
 | `execution: "local"`                        | Permit distribution of the entire Worker and its dependencies. Intended for standalone applications; no route-splitting analysis or automatic remote fallback.  |
+| `execution: "offline"`                      | Bundle the Worker with device storage, images, queues and scheduled jobs. See [offline setup](offline.md).                                                      |
 
 Start with the existing Worker entry and its deployed HTTPS URL as `baseURL`.
 No route classification is required to bring the app to Capacitor. Public client
@@ -217,10 +214,9 @@ by this dispatch path. **WebSocket/HTTP upgrades are not supported by this
 transport** and reject explicitly. Use a separate connection to the deployed
 Worker for WebSockets; this release does not provide automatic WebSocket routing.
 
-Configured Cron handlers, Queue consumers and `exports` declarations of Durable
+In network and route-selection modes, configured Cron handlers, Queue consumers and `exports` declarations of Durable
 Objects or Workflows keep the whole Worker remote, including its HTTP handler.
-The client does not simulate scheduled events, alarms, Workflow steps or queue
-consumption. An Email handler or other server event without a discoverable
+Offline mode supports local Cron handlers, alarms and queue consumption. An Email handler or other server event without a discoverable
 configuration declaration is not automatically detected merely from its purpose.
 
 ## Remote ASSETS binding
@@ -239,10 +235,7 @@ keeps Worker dispatch remote to preserve the deployed routing order. With `run_w
 analysis can keep explicitly selected independent routes local; any handler using `env.ASSETS` runs
 remotely. Nothing from the asset directory is automatically copied into Capacitor.
 
-**Local ASSETS is not implemented or exported by this change.** A future local
-implementation must satisfy the complete ASSETS contract, including HTML handling,
-control files, conditional/range behavior and workerd/native parity.
-`assetsExecution: "local"` fails explicitly rather than enabling a partial implementation.
+The offline build has a separate [on-device asset profile](offline.md#on-device-bindings). Route-selection builds support `assetsExecution: "remote"`.
 Bundled document assets are separate: Vite `publicDir` (or files copied before an esbuild build) registers exact local paths that bypass Worker dispatch. Use this only for public files that need no server middleware, authorization or Cloudflare response-header/control-file processing. The [OpenNext](opennext.md#bundle-client-assets-alongside-remote-pages) and [Void](void.md) examples bundle client scripts while retaining their server handlers remotely.
 
 ## Verification and limits
@@ -273,7 +266,7 @@ unit is build-generated HTTP dispatch, not local emulation of cloud binding APIs
   emulated APIs or paid live-service tests. Native transport contracts are shared
   with existing remote services.
 
-Cache API, HTMLRewriter and local ASSETS are separate unfinished compatibility
+Cache API and HTMLRewriter are separate unfinished compatibility
 units; the package does not activate them in production aliases or exports.
 
 ## References

@@ -16,6 +16,8 @@ emulator, then verify the rest of the experience before distribution.
 Samples show specific integrations and their verification boundaries. They do not
 establish that every application using the same framework will work unchanged.
 
+For device-only storage and first launch without a connection, follow the [offline setup](offline.md).
+
 ## Make your first mobile build
 
 Follow [Add a mobile version with Capacitor](integration.md). Capacitor creates the

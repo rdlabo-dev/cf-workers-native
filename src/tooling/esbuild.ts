@@ -19,6 +19,7 @@ import { dirname, resolve } from "node:path";
 import type { Plugin } from "esbuild";
 import {
   configuredPath,
+  offlineSource,
   compatibilityAliases,
   commonJSCompatibilityAliases,
   globalsInjectPath,
@@ -178,7 +179,10 @@ export function workersCapacitorPlugin(
       build.onLoad({ filter: /configured\.js$/ }, ({ path }) => {
         if (path !== configuredPath) return;
         return {
-          contents: workerSource(entry, "workers-capacitor:factory", selector),
+          contents:
+            options.execution === "offline"
+              ? offlineSource(entry)
+              : workerSource(entry, "workers-capacitor:factory", selector),
           loader: "js",
           resolveDir: root,
         };

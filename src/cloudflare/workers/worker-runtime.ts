@@ -5,6 +5,8 @@ import { createOutboundFetch } from "../../browser/fetch/outbound.js";
 import { browserFetch, isRequest } from "../../browser/fetch/interop.js";
 import type { RequestInit as WorkerRequestInit } from "../../browser/request/index.js";
 import { installDirectNetworkScope } from "../../browser/fetch/scope.js";
+import { setNativeCall } from "../../browser/fetch/native-network.js";
+import { offlineRequest } from "../bindings/offline/request.js";
 import configuredWorker from "../../configured.js";
 import { createIsolatedWorker } from "../../browser/isolated/bridge.js";
 import { createRemoteWorker } from "../../cloudflare/bindings/remote.js";
@@ -138,6 +140,8 @@ export class PreferredFetchRuntime<Env> extends FetchRuntime<Env> {
     init: RequestInit | undefined,
     url: URL,
   ): Promise<Response> {
+    if (this.source.offline)
+      throw new TypeError("External fetch is unavailable in offline execution");
     if (!this.outbound)
       return browserFetch(
         isRequest(input) ? input : url.href,
@@ -159,6 +163,9 @@ export class PreferredFetchRuntime<Env> extends FetchRuntime<Env> {
       init as WorkerRequestInit,
     ) as unknown as Promise<Response>;
   }
+  get offline() {
+    return this.source.offline === true;
+  }
   get execution() {
     return this.selected;
   }
@@ -168,6 +175,12 @@ export class PreferredFetchRuntime<Env> extends FetchRuntime<Env> {
     private readonly source: WorkerSource<Env>,
   ) {
     super(options);
+    if (
+      source.offline &&
+      (options.remote ||
+        (source.needsRemote && source.requiresRemote !== false))
+    )
+      throw new TypeError("Offline execution cannot configure a remote Worker");
     if (options.remote && !source.needsRemote)
       throw new TypeError(
         "remote requires build-generated server routes; configure the Worker's server bindings in the build plugin.",
@@ -186,7 +199,13 @@ export class PreferredFetchRuntime<Env> extends FetchRuntime<Env> {
         },
         this.original.bind(globalThis),
       );
-    this.ready = this.initialize(options, source);
+    // The installer owns global fetch before an offline module can execute.
+    this.ready = source.offline
+      ? Promise.resolve().then(() => {
+          if (this.closed) throw new Error("Worker runtime disposed");
+          return this.initialize(options, source);
+        })
+      : this.initialize(options, source);
     void this.ready.catch(() => {});
   }
   private async initialize(
@@ -194,6 +213,7 @@ export class PreferredFetchRuntime<Env> extends FetchRuntime<Env> {
     source: WorkerSource<Env>,
   ) {
     if (
+      !source.offline &&
       options.prefer !== "direct" &&
       typeof Worker === "function" &&
       plainData(options.env)
@@ -219,9 +239,19 @@ export class PreferredFetchRuntime<Env> extends FetchRuntime<Env> {
     this.loadingDirect = true;
     try {
       this.restoreWeb = installWebGlobals();
-      this.releaseNetwork = installDirectNetworkScope();
-      this.outbound = createOutboundFetch(this.original.bind(globalThis));
-      const loaded = await source.loadDirect();
+      if (source.offline) {
+        const restore = setNativeCall(async () => {
+          throw new Error("Sockets are unavailable in offline execution");
+        });
+        this.releaseNetwork = async () => restore();
+      } else {
+        this.releaseNetwork = installDirectNetworkScope();
+        this.outbound = createOutboundFetch(this.original.bind(globalThis));
+      }
+      if (source.offline) this.releaseContext ??= retainDirectRequestContext();
+      const loaded = source.offline
+        ? await source.loadDirect(options.env, Boolean(options.render))
+        : await source.loadDirect();
       const owned = loadedWorker(loaded);
       const dispose = owned ? () => loaded.dispose() : undefined;
       try {
@@ -239,6 +269,8 @@ export class PreferredFetchRuntime<Env> extends FetchRuntime<Env> {
       }
     } catch (error) {
       try {
+        this.releaseContext?.();
+        this.releaseContext = undefined;
         await this.releaseNetwork?.();
       } finally {
         this.restoreWeb?.();
@@ -269,10 +301,11 @@ export class PreferredFetchRuntime<Env> extends FetchRuntime<Env> {
     }
     if (this.selected === "direct") {
       this.releaseContext ??= retainDirectRequestContext();
-      return runWithRequestScope(
-        () => this.handler!.fetch(request, env, ctx),
-        env,
-      );
+      const invoke = (input: Request) =>
+        runWithRequestScope(() => this.handler!.fetch(input, env, ctx), env);
+      return this.source.offline
+        ? offlineRequest(request, invoke)
+        : invoke(request);
     }
     return this.handler!.fetch(request, env, ctx);
   }
@@ -315,18 +348,31 @@ export class PreferredFetchRuntime<Env> extends FetchRuntime<Env> {
 }
 
 /** The installer and feature host select execution in exactly the same way. */
-export function createFetchRuntime<Env>(options: WorkersCapacitorOptions<Env>) {
+export function createFetchRuntime<Env>(
+  options: WorkersCapacitorOptions<Env>,
+  installsGlobalFetch = false,
+) {
   if (
     options.prefer !== undefined &&
     !["worker", "direct"].includes(options.prefer)
   )
     throw new TypeError("prefer must be worker or direct.");
   const worker = options.worker ?? configuredWorker;
+  if (
+    options.worker &&
+    options.worker !== configuredWorker &&
+    (configuredWorker as WorkerSource<Env> | undefined)?.offline
+  )
+    throw new TypeError("An offline build must use its configured Worker");
   if (!worker)
     throw new TypeError(
       "No Worker configured. Set worker in the Vite/esbuild workersCapacitorPlugin, or pass an explicit worker option for browser ESM.",
     );
   const source = worker as WorkerSource<Env>;
+  if (source.offline && !installsGlobalFetch)
+    throw new TypeError(
+      "Offline execution requires the workersCapacitor installer",
+    );
   if (
     typeof source?.createWorker === "function" &&
     typeof source?.loadDirect === "function"

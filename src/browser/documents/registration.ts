@@ -74,7 +74,7 @@ export async function stopDocumentWorker() {
     location.reload();
 }
 
-export async function registerDocumentWorker(baseURL: string) {
+export async function registerDocumentWorker(baseURL: string, offline = false) {
   const container = navigator.serviceWorker;
   const registration = await container.getRegistration("/");
   if (
@@ -87,6 +87,9 @@ export async function registerDocumentWorker(baseURL: string) {
       "Document rendering conflicts with an application Service Worker",
     );
   return container.register(
-    scriptPath + "?baseURL=" + encodeURIComponent(baseURL),
+    scriptPath +
+      "?baseURL=" +
+      encodeURIComponent(baseURL) +
+      (offline ? "&offline=1" : ""),
   );
 }

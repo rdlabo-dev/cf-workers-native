@@ -5,6 +5,7 @@ import Capacitor
 final class DocumentBridgeController: CAPBridgeViewController {
     var embeddedDescriptorFactory: (() -> InstanceDescriptor)?
     weak var runtimeHost: WKWebView?
+    var offlineRules: WKContentRuleList?
     var settings: [String: Any] = [:]
     var localURL: URL!
     override func instanceDescriptor() -> InstanceDescriptor {
@@ -51,15 +52,16 @@ final class DocumentBridgeController: CAPBridgeViewController {
     }
     override func webView(with frame: CGRect, configuration: WKWebViewConfiguration) -> WKWebView {
         let assets = configuration.urlSchemeHandler(forURLScheme: localURL.scheme!)!
-        let handler = DocumentSchemeHandler(assets: assets, runtime: runtimeHost!, localURL: localURL, assetsList: settings["assets"] as? [String] ?? [])
+        let handler = DocumentSchemeHandler(assets: assets, runtime: runtimeHost!, localURL: localURL, assetsList: settings["assets"] as? [String] ?? [], offline: offlineRules != nil)
         documents = handler
         // WKWebViewConfiguration cannot replace a registered handler. Recreate
         // Capacitor's configuration through its public factory, retaining its bridge controller.
         let actual = super.webViewConfiguration(for: instance)
         actual.userContentController = configuration.userContentController
+        if let rules = offlineRules { actual.userContentController.add(rules) }
         actual.setURLSchemeHandler(handler, forURLScheme: localURL.scheme!)
         actual.userContentController.addScriptMessageHandler(handler, contentWorld: .page, name: "documentFetch")
-        let config = ["baseURL": settings["baseURL"]!, "assets": settings["assets"]!] as [String: Any]
+        let config = ["baseURL": settings["baseURL"]!, "assets": settings["assets"]!, "offline": offlineRules != nil] as [String: Any]
         let json = String(data: try! JSONSerialization.data(withJSONObject: config), encoding: .utf8)!
         let script = "globalThis.__workersCapacitorDocuments = \(json);\n" + (settings["pageScript"] as? String ?? "")
         actual.userContentController.addUserScript(WKUserScript(source: script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
@@ -121,7 +123,9 @@ final class DocumentSchemeHandler: NSObject, WKURLSchemeHandler, WKScriptMessage
     private var ready = true
     private var tasks: [String: WKURLSchemeTask] = [:]
     private var awaitingHeaders = Set<String>()
-    init(assets: WKURLSchemeHandler, runtime: WKWebView, localURL: URL, assetsList: [String]) {
+    private let uploadLimit: Int
+    init(assets: WKURLSchemeHandler, runtime: WKWebView, localURL: URL, assetsList: [String], offline: Bool) {
+        uploadLimit = (offline ? 32 : 8) * 1024 * 1024
         self.assets = assets; self.runtime = runtime; self.localURL = localURL; self.assetsList = Set(assetsList)
         super.init()
     }
@@ -186,7 +190,7 @@ final class DocumentSchemeHandler: NSObject, WKURLSchemeHandler, WKScriptMessage
             request["headers"] = headers
         }
         if let body = task.request.httpBody {
-            guard body.count <= 8 * 1024 * 1024 else { fail(id, URLError(.dataLengthExceedsMaximum)); return }
+            guard body.count <= uploadLimit else { fail(id, URLError(.dataLengthExceedsMaximum)); return }
             request["body"] = body.base64EncodedString()
         } else if let stream = task.request.httpBodyStream {
             stream.open()
@@ -201,7 +205,7 @@ final class DocumentSchemeHandler: NSObject, WKURLSchemeHandler, WKScriptMessage
                     return
                 }
                 if count == 0 { break }
-                guard data.count + count <= 8 * 1024 * 1024 else { fail(id, URLError(.dataLengthExceedsMaximum)); return }
+                guard data.count + count <= uploadLimit else { fail(id, URLError(.dataLengthExceedsMaximum)); return }
                 data.append(buffer, count: count)
             }
             request["body"] = data.base64EncodedString()

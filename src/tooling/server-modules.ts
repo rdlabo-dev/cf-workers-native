@@ -1,6 +1,7 @@
 import { resolve, dirname } from "node:path";
 import { existsSync } from "node:fs";
 import { compileOpenNext } from "./opennext/index.js";
+import { compileOffline } from "./offline.js";
 import { compileVoid } from "./void/index.js";
 import {
   compileServerWorker,
@@ -13,6 +14,7 @@ export function serverModules(
   entry: string,
   root: string,
   options: ServerBuildOptions,
+  publicDir?: string,
 ) {
   const normalize = (path: string) => path.replaceAll("\\", "/");
   const localEntry = normalize(entry) + ".capacitor-server-local.js";
@@ -48,23 +50,31 @@ export function serverModules(
         ? ((await compileOpenNext(entry, options.execution, bindings.names)) ??
           (await compileVoid(entry, options.execution, bindings.names)))
         : undefined;
-    const compilation =
-      framework ??
-      (await compileServerWorker(entry, bindings.names, {
-        execution: options.execution,
-        serverOnly: options.serverOnly?.map((path) => resolve(root, path)),
-        localBindings: bindings.localBindings,
-        kvBindings: bindings.kvBindings,
-        forceRemoteReason: bindings.forceRemoteReason,
-      }));
+    const compilation = bindings.offline
+      ? await compileOffline(
+          entry,
+          root,
+          bindings,
+          options.serverOnly,
+          publicDir,
+        )
+      : (framework ??
+        (await compileServerWorker(entry, bindings.names, {
+          execution: options.execution,
+          serverOnly: options.serverOnly?.map((path) => resolve(root, path)),
+          localBindings: bindings.localBindings,
+          kvBindings: bindings.kvBindings,
+          forceRemoteReason: bindings.forceRemoteReason,
+        })));
     const localCount = compilation.routes.filter(
       (route) => !route.remote && route.method !== "use",
     ).length;
     const remoteCount = compilation.routes.filter(
       (route) => route.remote,
     ).length;
-    const message =
-      options.execution === "local"
+    const message = bindings.offline
+      ? "Offline execution: the Worker and its local bindings are bundled for the device."
+      : options.execution === "local"
         ? "Local execution: the entire Worker source and its retained fixed data are distributed to the device."
         : Array.isArray(options.execution) &&
             options.execution.length > 0 &&

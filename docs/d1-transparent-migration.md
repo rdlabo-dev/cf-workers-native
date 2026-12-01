@@ -69,7 +69,7 @@ D1 bindings, server `env` values, unknown dependency behavior, dynamic property
 access, and mutable state shared with server operations widen the server boundary.
 An `env` binding may be explicitly kept local with the build option
 `localBindings: ["LABEL"]` when it is supplied through `workersCapacitor({ env })`.
-A D1 binding cannot be declared local. Unknown top-level initialization, internal router dispatch, ambient global state
+Route-selection builds reserve D1 for the server. For a separate device database, choose the [offline build](offline.md). Unknown top-level initialization, internal router dispatch, ambient global state
 and cookie/header state also keep the entire Worker on the server.
 The analysis is deliberately conservative;
 it can send more work to the server than a human could safely separate.

@@ -114,12 +114,18 @@ export function startRendering(
         ? (await import("./links-source.js")).linksScript
         : "";
     if (closed) throw new Error("Document rendering disposed");
+    // The document lives in a separate realm from the Worker. In particular a
+    // same-origin WebSocket would otherwise dial the synthetic WebView host.
+    const socketPolicy = runtime.offline
+      ? 'globalThis.WebSocket = new Proxy(globalThis.WebSocket, { construct() { throw new DOMException("WebSockets are unavailable in offline execution", "NotSupportedError"); } });\n'
+      : "";
     started = true;
     await call("start", {
+      ...(runtime.offline ? { offline: true } : {}),
       baseURL: new URL(baseURL).origin,
       entry: render,
-      pageScript,
-      linksScript,
+      pageScript: socketPolicy + pageScript,
+      linksScript: socketPolicy + linksScript,
       assets,
       bootstrapURL: new URL(
         "/index.html?__workers_capacitor_host=1",
@@ -130,6 +136,7 @@ export function startRendering(
     if (native.getPlatform() === "android") {
       const registration = await registerDocumentWorker(
         new URL(baseURL).origin,
+        runtime.offline,
       );
       await new Promise<void>((resolve, reject) => {
         const workers = navigator.serviceWorker;

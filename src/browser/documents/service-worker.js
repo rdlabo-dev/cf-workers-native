@@ -71,7 +71,19 @@ self.addEventListener("activate", (event) =>
 self.addEventListener("fetch", (event) => {
   if (disabled) return;
   const url = new URL(event.request.url);
-  if (url.origin !== self.location.origin) return;
+  if (url.origin !== self.location.origin) {
+    if (
+      new URL(self.location.href).searchParams.has("offline") &&
+      /^https?:$/.test(url.protocol)
+    )
+      event.respondWith(
+        (async () =>
+          (await (await caches.open(lifecycleCache)).match(disabledKey))
+            ? fetch(event.request)
+            : Response.error())(),
+      );
+    return;
+  }
   event.respondWith(
     (async () => {
       if (await (await caches.open(lifecycleCache)).match(disabledKey))
@@ -144,11 +156,20 @@ async function dispatch(request, clientId) {
       : await readUpload(request);
   request.signal.throwIfAborted();
   const requestHeaders = Object.fromEntries(request.headers);
+  if (
+    new URL(self.location.href).searchParams.has("offline") &&
+    request.mode === "navigate" &&
+    !request.headers.has("sec-fetch-mode")
+  )
+    requestHeaders["sec-fetch-mode"] = "navigate";
   // For an explicit same-origin fetch, Chromium can omit Origin from the
   // FetchEvent. Clients.get only exposes same-origin clients to this worker.
   if (
     clientId &&
-    request.mode === "same-origin" &&
+    (request.mode === "same-origin" ||
+      (new URL(self.location.href).searchParams.has("offline") &&
+        request.mode === "cors" &&
+        new URL(request.url).origin === self.location.origin)) &&
     !["GET", "HEAD", "OPTIONS"].includes(request.method) &&
     !request.headers.has("Origin")
   ) {
@@ -165,6 +186,7 @@ async function dispatch(request, clientId) {
     url: request.url,
     method: request.method,
     headers: requestHeaders,
+    ...(request.credentials === "omit" ? { omitCredentials: true } : {}),
     body,
     stream: true,
   };
@@ -274,6 +296,10 @@ async function dispatch(request, clientId) {
 async function readUpload(request) {
   const reader = request.body?.getReader();
   if (!reader) return new ArrayBuffer(0);
+  const limit =
+    (new URL(self.location.href).searchParams.has("offline") ? 32 : 8) *
+    1024 *
+    1024;
   const chunks = [];
   let size = 0;
   try {
@@ -282,8 +308,8 @@ async function readUpload(request) {
       const next = await reader.read();
       if (next.done) break;
       size += next.value.length;
-      if (size > 8 * 1024 * 1024)
-        throw new RangeError("Document upload exceeds 8 MiB");
+      if (size > limit)
+        throw new RangeError("Document upload exceeds " + limit + " bytes");
       chunks.push(next.value);
     }
     const bytes = new Uint8Array(size);

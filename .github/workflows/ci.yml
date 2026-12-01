@@ -132,6 +132,7 @@ jobs:
             commands: |
               npm run typecheck
               npm install --prefix void
+              npm run typecheck:offline-fixture --prefix void
               npm run build --prefix void
               npm run test:void
               node --test tests/void/routes/acceptance.test.mjs
@@ -330,6 +331,8 @@ jobs:
       - run: bash ../.github/scripts/install-playwright.sh chromium webkit
         working-directory: demo
       - run: npm run test:d1-migration
+        working-directory: demo
+      - run: npm run test:offline-bindings
         working-directory: demo
       - run: npm run test:service-bindings
         working-directory: demo

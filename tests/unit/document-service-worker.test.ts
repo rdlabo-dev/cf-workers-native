@@ -5,7 +5,7 @@ const script = readFileSync(
   new URL("../../src/browser/documents/service-worker.js", import.meta.url),
   "utf8",
 );
-function setup(cache = new Map<string, Response>()) {
+function setup(cache = new Map<string, Response>(), offline = false) {
   let assets = ["/index.html"];
   let hostAvailable = true;
   let hostResponsive = true;
@@ -52,7 +52,8 @@ function setup(cache = new Map<string, Response>()) {
     },
     self: {
       location: new URL(
-        "https://localhost/workers-capacitor-sw.js?baseURL=https%3A%2F%2Fworker.example",
+        "https://localhost/workers-capacitor-sw.js?baseURL=https%3A%2F%2Fworker.example" +
+          (offline ? "&offline=1" : ""),
       ),
       addEventListener: (name: string, handler: any) =>
         listeners.set(name, handler),
@@ -169,6 +170,20 @@ it("uses the current asset manifest after an application update", async () => {
     ))!.text(),
   ).toBe("asset");
   expect(sw.dispatch).toHaveBeenCalledTimes(1);
+});
+it("preserves Android offline deep-link navigation when Chromium omits Fetch Metadata", async () => {
+  const sw = setup(undefined, true);
+  const request = new Request("https://localhost/folders/saved");
+  Object.defineProperty(request, "mode", { value: "navigate" });
+  await sw.fetch(request);
+  await sw.fetch(new Request(request.url, { credentials: "omit" }));
+  expect(sw.dispatch.mock.calls[0][0].headers["sec-fetch-mode"]).toBe(
+    "navigate",
+  );
+  expect(
+    sw.dispatch.mock.calls[1][0].headers["sec-fetch-mode"],
+  ).toBeUndefined();
+  expect(sw.dispatch.mock.calls[1][0].omitCredentials).toBe(true);
 });
 it("serves only manifested public assets locally, not arbitrary image or CSS URLs", async () => {
   const sw = setup();
