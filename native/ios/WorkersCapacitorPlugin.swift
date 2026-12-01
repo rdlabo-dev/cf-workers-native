@@ -55,12 +55,30 @@ public final class WorkersCapacitorPlugin: CAPPlugin, CAPBridgedPlugin {
             child.localURL = bridge.config.localURL
             child.settings = ["entry": entry, "baseURL": baseURL, "assets": assets, "pageScript": script]
             self.documentController = child
-            parent.addChild(child)
-            child.view.frame = parent.view.bounds
-            child.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-            parent.view.addSubview(child.view)
-            child.didMove(toParent: parent)
-            call.resolve()
+            func present() {
+                guard self.documentController === child else { call.reject("Document rendering stopped"); return }
+                parent.addChild(child)
+                child.view.frame = parent.view.bounds
+                child.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+                parent.view.addSubview(child.view)
+                child.didMove(toParent: parent)
+                call.resolve()
+            }
+            if call.getBool("offline") == true {
+                // All device assets use Capacitor's custom scheme on iOS.
+                let rules = #"[{"trigger":{"url-filter":"^https?://"},"action":{"type":"block"}},{"trigger":{"url-filter":"^wss?://"},"action":{"type":"block"}}]"#
+                WKContentRuleListStore.default().compileContentRuleList(forIdentifier: "WorkersCapacitorOfflineV1", encodedContentRuleList: rules) { rules, error in
+                    guard self.documentController === child else { call.reject("Document rendering stopped"); return }
+                    guard let rules else {
+                        self.documentController = nil
+                        call.reject(error?.localizedDescription ?? "Cannot disable WebView network loads")
+                        return
+                    }
+                    child.offlineRules = rules
+                    host.configuration.userContentController.add(rules)
+                    present()
+                }
+            } else { present() }
         }
     }
     @objc func stop(_ call: CAPPluginCall) {
@@ -90,6 +108,11 @@ public final class WorkersCapacitorPlugin: CAPPlugin, CAPBridgedPlugin {
     @objc func cookiesGet(_ call: CAPPluginCall) {
         guard let url = cookieURL(call), let host = url.host?.lowercased() else { return }
         DispatchQueue.main.async {
+            if call.getBool("offline") == true {
+                do { call.resolve(["cookie": try OfflineCookies.shared.get(url)]) }
+                catch { call.reject("Cannot read offline cookies", nil, error) }
+                return
+            }
             WKWebsiteDataStore.default().httpCookieStore.getAllCookies { cookies in
                 let path = url.path.isEmpty ? "/" : url.path
                 let matching = cookies.filter { cookie in
@@ -107,6 +130,11 @@ public final class WorkersCapacitorPlugin: CAPPlugin, CAPBridgedPlugin {
         guard let url = cookieURL(call) else { return }
         guard let values = call.getArray("cookies", String.self) else { call.reject("Invalid remote cookies"); return }
         DispatchQueue.main.async {
+            if call.getBool("offline") == true {
+                do { try OfflineCookies.shared.set(values, for: url); call.resolve() }
+                catch { call.reject("Cannot save offline cookies", nil, error) }
+                return
+            }
             let store = WKWebsiteDataStore.default().httpCookieStore
             // Process sequentially: duplicate names in a response obey header order.
             func save(_ index: Int) {
@@ -127,7 +155,10 @@ public final class WorkersCapacitorPlugin: CAPPlugin, CAPBridgedPlugin {
     }
     private func close() {
         guard let child = documentController else { return }
-        child.close(); child.willMove(toParent: nil); child.view.removeFromSuperview(); child.removeFromParent()
+        if let rules = child.offlineRules { child.runtimeHost?.configuration.userContentController.remove(rules) }
+        if child.isViewLoaded {
+            child.close(); child.willMove(toParent: nil); child.view.removeFromSuperview(); child.removeFromParent()
+        }
         documentController = nil
     }
     /// Releases the native resources after the owning JavaScript runtime has disposed.

@@ -25,6 +25,7 @@ export interface RequestInit {
   cf?: Record<string, unknown>;
   fetcher?: { fetch(input: unknown, init?: unknown): Promise<unknown> } | null;
   cache?: string;
+  credentials?: RequestCredentials;
   integrity?: string;
   keepalive?: boolean;
   encodeResponseBody?: "automatic" | "manual";
@@ -45,6 +46,12 @@ export let structuredCloneRequestSnapshot: (
   request: Request,
 ) => StructuredCloneRequestSnapshot;
 const encodings = new WeakMap<Request, "automatic" | "manual">();
+// The document cookie adapter needs this browser option even though the
+// Workers Request interface has no public credentials accessor.
+const omitCredentials = new WeakSet<Request>();
+export function omitsRequestCredentials(request: Request | globalThis.Request) {
+  return omitCredentials.has(request as Request);
+}
 export function requestEncoding(request: Request) {
   return encodings.get(request)!;
 }
@@ -85,6 +92,7 @@ export class Request extends Body {
         redirect: init.redirect,
         signal: init.signal,
         cache: init.cache,
+        credentials: omitCredentials.has(init) ? "omit" : undefined,
         cf: init.cf,
         fetcher: init.fetcher,
         encodeResponseBody: requestEncoding(init),
@@ -109,6 +117,7 @@ export class Request extends Body {
             ? native.cache
             : undefined,
         ...init,
+        credentials: init.credentials ?? native.credentials,
         body,
       };
       input = native.url;
@@ -170,6 +179,13 @@ export class Request extends Body {
       );
     else if (original && init.body === undefined) body = moveBody(original);
     super(body, headers);
+    if (
+      init.credentials === "omit" ||
+      (init.credentials === undefined &&
+        original &&
+        omitCredentials.has(original))
+    )
+      omitCredentials.add(this);
     if (original && init.body === undefined) inheritBodySource(this, original);
     encodings.set(this, init.encodeResponseBody ?? "automatic");
     this.#url = url;
@@ -221,6 +237,7 @@ export class Request extends Body {
       cf: this.cf,
       fetcher: this.fetcher,
       cache: this.cache,
+      credentials: omitCredentials.has(this) ? "omit" : undefined,
       body: cloneBody(this),
       encodeResponseBody: requestEncoding(this),
     });

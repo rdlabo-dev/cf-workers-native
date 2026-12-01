@@ -7,6 +7,9 @@ declare module "cloudflare:node" {
 }
 
 declare module "cloudflare:workers" {
+  export type WorkerEntrypoint<Env = unknown> =
+    import("./cloudflare-workers/index.js").WorkerEntrypoint<Env>;
+  export const WorkerEntrypoint: typeof import("./cloudflare-workers/index.js").WorkerEntrypoint;
   export const env: typeof import("./cloudflare-workers/index.js").env;
   export type DurableObject<Env = unknown> =
     import("./cloudflare-workers/index.js").DurableObject<Env>;

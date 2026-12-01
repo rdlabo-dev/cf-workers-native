@@ -27,6 +27,7 @@ export async function runNativeAcceptance({
   worker,
   workerConfig,
   publicDir = false,
+  offline,
   kvExecution,
   remoteBindings,
   assetsExecution = "remote",
@@ -120,6 +121,7 @@ export async function runNativeAcceptance({
           execution,
           worker,
           workerConfig,
+          offline,
           kvExecution,
           remoteBindings,
           assetsExecution: assetsExecution ?? undefined,
@@ -247,13 +249,14 @@ export async function runNativeAcceptance({
         "-r",
         join(shell, "android/app/build/outputs/apk/debug/app-debug.apk"),
       ]);
-      await run("adb", [
-        "-s",
-        device,
-        "reverse",
-        `tcp:${backend.url.port}`,
-        `tcp:${backend.url.port}`,
-      ]);
+      if (backend.url.port)
+        await run("adb", [
+          "-s",
+          device,
+          "reverse",
+          `tcp:${backend.url.port}`,
+          `tcp:${backend.url.port}`,
+        ]);
       reversedPort = backend.url.port;
       await run("adb", ["-s", device, "shell", "pm", "clear", appId]);
     }

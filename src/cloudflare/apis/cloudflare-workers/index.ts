@@ -43,3 +43,11 @@ export class DurableObject<Env = unknown> {
     protected readonly env: Env,
   ) {}
 }
+
+/** Context and bindings supplied when an entrypoint is constructed by a Worker. */
+export class WorkerEntrypoint<Env = unknown> {
+  constructor(
+    protected readonly ctx: unknown,
+    protected readonly env: Env,
+  ) {}
+}

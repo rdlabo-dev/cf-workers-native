@@ -16,6 +16,7 @@ public class WorkersCapacitorPlugin extends Plugin {
     private volatile WorkerSockets network = new WorkerSockets();
     private WebView runtime;
     private androidx.webkit.ScriptHandler documentLinks;
+    private Boolean previousBlockNetworkLoads;
     private HostBridge hostBridge;
     private PluginCall starting;
     private Runnable timeout;
@@ -65,6 +66,11 @@ public class WorkersCapacitorPlugin extends Plugin {
             documentLinks = androidx.webkit.WebViewCompat.addDocumentStartJavaScript(bridge.getWebView(), script, java.util.Collections.singleton(bridge.getLocalUrl().replaceAll("/$", "")));
             starting = call;
             runtime = new WebView(getContext());
+            if (Boolean.TRUE.equals(call.getBoolean("offline"))) {
+                previousBlockNetworkLoads = bridge.getWebView().getSettings().getBlockNetworkLoads();
+                bridge.getWebView().getSettings().setBlockNetworkLoads(true);
+                runtime.getSettings().setBlockNetworkLoads(true);
+            }
             if (sdkProfile != null) androidx.webkit.WebViewCompat.setProfile(runtime, sdkProfile.getName());
             runtime.getSettings().setJavaScriptEnabled(true);
             runtime.getSettings().setDomStorageEnabled(true);
@@ -182,6 +188,10 @@ public class WorkersCapacitorPlugin extends Plugin {
     private void finishClose() {
         if (!closingRuntime || awaitingNativeCleanup) return;
         if (closeTimeout != null) main.removeCallbacks(closeTimeout);
+        if (previousBlockNetworkLoads != null) {
+            bridge.getWebView().getSettings().setBlockNetworkLoads(previousBlockNetworkLoads);
+            previousBlockNetworkLoads = null;
+        }
         if (documentLinks != null) { documentLinks.remove(); documentLinks = null; }
         java.util.concurrent.CompletableFuture<Void> hiddenShutdown = hostBridge == null
             ? java.util.concurrent.CompletableFuture.completedFuture(null) : hostBridge.network.shutdown().toCompletableFuture();

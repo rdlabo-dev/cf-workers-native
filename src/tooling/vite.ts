@@ -18,6 +18,7 @@ import { resolve, dirname, isAbsolute } from "node:path";
 import { existsSync } from "node:fs";
 import {
   configuredPath,
+  offlineSource,
   compatibilityAliases,
   compatibilityDependencies,
   processStatePath,
@@ -257,6 +258,10 @@ export interface WorkersCapacitorPluginOptions extends ServerBuildOptions {
 export function workersCapacitorPlugin(
   options: WorkersCapacitorPluginOptions = {},
 ): PluginOption[] {
+  if (options.execution === "offline" && !options.worker)
+    throw new TypeError(
+      "Offline execution requires a Worker entry in the Vite plugin",
+    );
   const entries = new Map<string, string>();
   const virtualFiles = () =>
     readWorkerFiles(root, options.workerFiles, options.serverOnly);
@@ -385,7 +390,7 @@ export function workersCapacitorPlugin(
             );
         },
       },
-      configResolved(config) {
+      async configResolved(config) {
         if (
           config.build.ssr ||
           Object.entries(config.environments).some(
@@ -429,8 +434,16 @@ export function workersCapacitorPlugin(
         }
         denied = serverOnlyFiles(root, options.serverOnly);
         publicDir = config.publicDir;
-        if (options.worker)
-          server = serverModules(resolve(root, options.worker), root, options);
+        if (options.worker) {
+          server = serverModules(
+            resolve(root, options.worker),
+            root,
+            options,
+            publicDir,
+          );
+          // Validate before Vite can serve or copy public files independently.
+          if (publicDir && options.execution === "offline") await server.get();
+        }
       },
       async buildStart() {
         if (outputDirectory) assertNoOutputLinks(outputDirectory);
@@ -500,6 +513,7 @@ export function workersCapacitorPlugin(
           this.error("Cannot resolve Worker entry: " + path);
         if (compilation) this.warn(compilation.message);
         const entry = resolved.id;
+        if (options.execution === "offline") return offlineSource(entry);
         const generated = entry + entrySuffix;
         if (existsSync(generated))
           this.error(

@@ -34,14 +34,14 @@ with your own app.
 
 ## What stays, what you add
 
-- **Keep your pages and backend.** Reuse supported HTML, links, forms and client interactions. D1, server secrets and cloud-dependent logic stay on Workers.
+- **Keep your pages and backend.** Reuse supported HTML, links, forms and client interactions. The default build keeps D1, secrets and cloud-dependent logic on Workers.
 - **Add a mobile build.** Connect your Worker and public assets to a Capacitor app with its own name and application ID.
 - **Check the mobile experience.** Verify login, navigation, data changes, reopening and connection recovery in your application.
 - **Prepare for distribution.** Configure signing and store information through the native application workflow. Store submission and review remain separate steps.
 
 Start with requests running on your existing deployed Worker. Cloud-backed pages
 need a connection. Bundled client assets do not make them offline applications.
-Optional local execution is covered by the [execution guide](docs/cloudflare-bindings.md#choosing-execution)
+For a device-only edition with D1, file uploads, image processing and persistent jobs, use the [offline setup](docs/offline.md). Other execution options are covered by the [execution guide](docs/cloudflare-bindings.md#choosing-execution)
 and [compatibility limits](docs/compatibility.md).
 
 ## Start from your framework

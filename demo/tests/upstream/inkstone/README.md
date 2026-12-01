@@ -14,3 +14,14 @@ UPSTREAM_PLATFORM=android UPSTREAM_DEVICE=<emulator-id> node --test demo/tests/u
 ```
 
 Install root/demo dependencies and build the library first; native tests also need `demo/opennext` dependencies. Tests using that shell must run serially and reset the test app's data. Credentials and stored data are local fixtures.
+
+## Device-only acceptance
+
+`offline-native.test.mjs` builds the pinned Worker and UI with `execution: "offline"`. The scenario registers an owner, logs out and back in, creates a note, selects a PNG through the editor file input, and waits for the note's attachment URL to persist. After process termination and relaunch it checks the title, Markdown reference, decoded dimensions and original image bytes, then deletes the attachment. The test runner reads progress from the test app's storage. No workerd process or test HTTP server is started.
+
+Prepare the checkout as above and use a test device. For Android use an emulator in airplane mode. Run the two targets serially because they share a native shell.
+
+```sh
+UPSTREAM_PLATFORM=ios UPSTREAM_DEVICE=<simulator-udid> node --test demo/tests/upstream/inkstone/offline-native.test.mjs
+UPSTREAM_PLATFORM=android UPSTREAM_DEVICE=<emulator-id> node --test demo/tests/upstream/inkstone/offline-native.test.mjs
+```

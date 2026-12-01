@@ -38,6 +38,7 @@
     "test:node-inventory": "node --test tests/experiments/node-compat/*.test.mjs",
     "test:runtime:fallback": "vite build --config tests/fixtures/apps/runtime/vite.stream-fallback.config.ts && playwright test --config tests/playwright.stream-fallback.config.ts",
     "test:runtime:fallback:dev": "playwright test --config tests/playwright.stream-fallback-dev.config.ts",
+    "test:offline-bindings": "node --test tests/experiments/offline/*.test.mjs",
     "test:service-bindings": "node --test tests/experiments/services/integration.test.mjs",
     "test:cloudflare-bindings": "node --test tests/experiments/cloudflare/integration.test.mjs",
     "test:node-completion": "npm run test:node-inventory && node tests/experiments/node-compat/completion-report.mjs",

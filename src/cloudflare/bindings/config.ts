@@ -5,7 +5,7 @@ import { parse as parseJSON, type ParseError } from "jsonc-parser";
 import { parse as parseTOML } from "smol-toml";
 
 /** Select whole-Worker execution or explicitly permit route distribution. */
-export type WorkerExecutionMode = "network" | "local";
+export type WorkerExecutionMode = "network" | "local" | "offline";
 export type WorkerExecution = WorkerExecutionMode | readonly LocalRoute[];
 
 export interface LocalRoute {
@@ -30,6 +30,8 @@ export interface ServerBuildOptions {
   execution?: WorkerExecution;
   /** Existing Wrangler JSON, JSONC or TOML configuration. Auto-detected in the build root. */
   workerConfig?: string;
+  /** Optional cloud services explicitly unavailable in the offline edition. */
+  offline?: { unavailableBindings?: string[]; disableScheduled?: boolean };
   /** Binding names when configuration is supplied by another tool. No route annotations. */
   d1Bindings?: string[];
   /** Hyperdrive binding names when configuration is supplied by another tool. */
@@ -93,7 +95,10 @@ export async function serverBindings(
   const env = config.env === undefined ? {} : config.env;
   if (!env || typeof env !== "object" || Array.isArray(env))
     throw new Error(`Invalid Worker environments in ${file}`);
-  const environments = [config, ...Object.values(env)];
+  const offline = options.execution === "offline";
+  if (!offline && options.offline)
+    throw new Error("offline options require offline execution");
+  const environments = offline ? [config] : [config, ...Object.values(env)];
   if (
     environments.some(
       (value) => !value || typeof value !== "object" || Array.isArray(value),
@@ -131,9 +136,11 @@ export async function serverBindings(
   const kv = options.kvBindings ?? configured("kv_namespaces");
   const policies =
     options.kvExecution === undefined
-      ? (options.execution ?? "network") === "network"
-        ? Object.fromEntries(kv.map((name) => [name, "remote"]))
-        : {}
+      ? offline
+        ? Object.fromEntries(kv.map((name) => [name, "local"]))
+        : (options.execution ?? "network") === "network"
+          ? Object.fromEntries(kv.map((name) => [name, "remote"]))
+          : {}
       : options.kvExecution;
   if (!policies || typeof policies !== "object" || Array.isArray(policies))
     throw new TypeError(
@@ -277,6 +284,7 @@ export async function serverBindings(
     if (!assets || typeof assets !== "object" || Array.isArray(assets))
       throw new Error(`Invalid assets in ${file}`);
     if (
+      !offline &&
       !options.assetsExecution &&
       (options.execution ?? "network") !== "network"
     )
@@ -350,7 +358,148 @@ export async function serverBindings(
   const localKV = kv.filter(
     (name) => policies[name] === "local" && !serverOnly.includes(name),
   );
+  if (offline && remoteKV.length)
+    throw new Error(
+      "Offline execution cannot configure remote KV: " + remoteKV.join(", "),
+    );
+  const objectTypes: Record<string, string> = Object.create(null);
+  const producers: Record<string, { queue: string; delaySeconds?: number }> =
+    Object.create(null);
+  let images: string | undefined;
+  if (offline) {
+    const unavailable = options.offline?.unavailableBindings ?? [];
+    if (
+      !Array.isArray(unavailable) ||
+      unavailable.some((name) => typeof name !== "string" || !name)
+    )
+      throw new TypeError(
+        "offline.unavailableBindings must contain binding names",
+      );
+    if (
+      options.offline?.disableScheduled !== undefined &&
+      typeof options.offline.disableScheduled !== "boolean"
+    )
+      throw new TypeError("offline.disableScheduled must be a boolean");
+    const unsupported = new Set([
+      ...hyperdrive,
+      ...services,
+      ...queues,
+      ...cloud,
+      ...remoteKV,
+      ...(options.remoteBindings ?? []),
+    ]);
+    for (const item of (
+      config.durable_objects as {
+        bindings?: {
+          name: string;
+          class_name?: string;
+          script_name?: string;
+        }[];
+      }
+    )?.bindings ?? []) {
+      if (item.script_name || !item.class_name) continue;
+      objectTypes[item.name] = item.class_name;
+      unsupported.delete(item.name);
+    }
+    const declaredQueues = config.queues as
+      | {
+          producers?: {
+            binding: string;
+            queue: string;
+            delivery_delay?: number;
+          }[];
+        }
+      | undefined;
+    for (const consumer of consumers) {
+      if (consumer.type === "http_pull")
+        throw new Error("Offline queues require a Worker consumer");
+      for (const [value, min, max, field] of [
+        [consumer.max_batch_size, 1, 100, "max_batch_size"],
+        [consumer.max_retries, 0, 100, "max_retries"],
+        [consumer.retry_delay, 0, 43200, "retry_delay"],
+      ] as const)
+        if (
+          value !== undefined &&
+          (!Number.isInteger(value) || value < min || value > max)
+        )
+          throw new RangeError("Invalid offline queue " + field);
+    }
+    for (const item of declaredQueues?.producers ?? []) {
+      if (!queues.includes(item.binding) || unavailable.includes(item.binding))
+        continue;
+      if (!consumers.some((c) => c.queue === item.queue))
+        throw new Error(
+          "Offline queue requires a same-Worker consumer: " + item.queue,
+        );
+      if (
+        item.delivery_delay !== undefined &&
+        (!Number.isInteger(item.delivery_delay) ||
+          item.delivery_delay < 0 ||
+          item.delivery_delay > 43200)
+      )
+        throw new RangeError("Invalid offline queue delivery delay");
+      producers[item.binding] = {
+        queue: item.queue,
+        delaySeconds: item.delivery_delay,
+      };
+      unsupported.delete(item.binding);
+    }
+    const localImages = (config.images as { binding?: string } | undefined)
+      ?.binding;
+    if (localImages && !unavailable.includes(localImages)) {
+      images = localImages;
+      unsupported.delete(images);
+    }
+    for (const name of unavailable) {
+      if (!unsupported.delete(name))
+        throw new Error("Unknown or local unavailable binding: " + name);
+    }
+    if (unsupported.size)
+      throw new Error(
+        "Offline execution has no local implementation for " +
+          [...unsupported].join(", "),
+      );
+    if (
+      options.assetsExecution ||
+      Object.values(config.exports ?? {}).some(
+        (value) => value?.type === "workflow",
+      )
+    )
+      throw new Error(
+        "Offline execution cannot run remote assets or workflows",
+      );
+    const names = [
+      ...d1,
+      ...r2,
+      ...kv,
+      ...Object.keys(objectTypes),
+      ...Object.keys(producers),
+      ...(images ? [images] : []),
+      ...assetNames,
+    ];
+    if (options.remoteBindings?.some((name) => names.includes(name)))
+      throw new Error(
+        "A server-only binding cannot be packaged for offline execution",
+      );
+    if (new Set(names).size !== names.length)
+      throw new Error("Conflicting offline binding names");
+  }
   return {
+    offline: offline
+      ? {
+          config,
+          d1,
+          r2,
+          kv,
+          objects: objectTypes,
+          producers,
+          consumers,
+          images,
+          crons: options.offline?.disableScheduled
+            ? []
+            : ((config.triggers as { crons?: string[] })?.crons ?? []),
+        }
+      : undefined,
     names: [...new Set<string>(serverOnly)],
     localBindings: [...new Set([...(options.localBindings ?? []), ...localKV])],
     kvBindings: localKV,

@@ -249,7 +249,7 @@ function remapURL(url: URL, destination: URL): URL {
 
 // Narrow server cookies to this host, even if the server uses a parent Domain.
 // The native cookie stores retain Path, Secure, HttpOnly and expiration rules.
-function scopedCookie(value: string, target: URL): string[] {
+export function scopedCookie(value: string, target: URL): string[] {
   const parts = value.split(";");
   const attributes = parts.slice(1);
   for (const attribute of attributes) {

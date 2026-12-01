@@ -1,7 +1,13 @@
 // Native document navigation has a buffered upload boundary. Bound it before
 // concatenation/base64 conversion; Fetch-only Worker uploads are streamed.
-export const maxDocumentUpload = 8 * 1024 * 1024;
+export function maxDocumentUpload(offline = false) {
+  return (offline ? 32 : 8) * 1024 * 1024;
+}
 export async function readDocumentBody(request: Request): Promise<ArrayBuffer> {
+  const limit = maxDocumentUpload(
+    (globalThis as { __workersCapacitorDocuments?: { offline?: boolean } })
+      .__workersCapacitorDocuments?.offline,
+  );
   const reader = request.body?.getReader();
   if (!reader) return new ArrayBuffer(0);
   const chunks: Uint8Array[] = [];
@@ -17,8 +23,8 @@ export async function readDocumentBody(request: Request): Promise<ArrayBuffer> {
       request.signal.throwIfAborted();
       if (next.done) break;
       size += next.value.length;
-      if (size > maxDocumentUpload)
-        throw new RangeError("Document upload exceeds 8 MiB");
+      if (size > limit)
+        throw new RangeError("Document upload exceeds " + limit + " bytes");
       chunks.push(next.value);
     }
     const result = new Uint8Array(size);

@@ -1,4 +1,5 @@
 import { installDocumentHost } from "../../src/browser/documents/host";
+import { offlineWorker } from "../../src/cloudflare/bindings/offline/runtime";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { workersCapacitor } from "../../src/index";
 let runtime: ReturnType<typeof workersCapacitor> | undefined;
@@ -52,6 +53,89 @@ it("starts documents through the same public entry and keeps Worker routing", as
   await runtime.dispose();
   expect(native).toHaveBeenLastCalledWith("WorkersCapacitor", "stop", {});
   expect((globalThis as any).__workersCapacitorDispatch).toBeUndefined();
+});
+it("serves the offline SPA shell for an iOS deep-link navigation and the Worker for a fetch to the same URL", async () => {
+  const worker = offlineWorker(
+    { fetch: () => new Response("worker") },
+    {
+      name: "offline-navigation",
+      kv: [],
+      r2: [],
+      objects: {},
+      producers: {},
+      consumers: [],
+      assets: {
+        files: { "/index.html": ["text/html", btoa("spa")] },
+        spa: true,
+        workerFirst: false,
+      },
+    },
+    {},
+    () => ({}),
+  );
+  const dispose = installDocumentHost(
+    {
+      offline: true,
+      ready: Promise.resolve(),
+      fetch: async (url, init) =>
+        worker.fetch(
+          new Request(url, init),
+          {},
+          { props: {}, waitUntil() {}, passThroughOnException() {} },
+        ),
+    },
+    options.baseURL,
+  );
+  try {
+    const send = (globalThis as any).__workersCapacitorDispatch;
+    const load = {
+      url: "capacitor://localhost/folders/saved",
+      method: "GET",
+      headers: {},
+    };
+    expect(atob((await send({ ...load, document: true })).body)).toBe("spa");
+    expect(atob((await send(load)).body)).toBe("worker");
+  } finally {
+    dispose();
+    worker.close();
+  }
+});
+it("omits offline session reads and writes for anonymous browser fetches", async () => {
+  native.mockImplementation(async (_plugin, method) =>
+    method === "cookiesGet" ? { cookie: "account=signed" } : {},
+  );
+  const url = options.baseURL + "/profile";
+  const browserRequest = new Request(url, { credentials: "omit" });
+  runtime = workersCapacitor({
+    baseURL: options.baseURL,
+    worker: {
+      offline: true,
+      createWorker: vi.fn(),
+      loadDirect: async () => ({
+        fetch: (request: Request) =>
+          new Response(request.headers.get("cookie") ?? "anonymous", {
+            headers: { "set-cookie": "account=changed; Path=/" },
+          }),
+      }),
+    },
+  });
+  await runtime.ready;
+  for (const response of [
+    await fetch(url, { credentials: "omit" }),
+    await fetch(browserRequest),
+    await fetch(new Request(url, { credentials: "omit" }).clone()),
+  ]) {
+    expect(await response.text()).toBe("anonymous");
+    expect(response.headers.get("set-cookie")).toBeNull();
+  }
+  expect(native).not.toHaveBeenCalled();
+  expect(
+    await (await fetch(browserRequest, { credentials: "include" })).text(),
+  ).toBe("account=signed");
+  expect(native.mock.calls.map((args) => args[1])).toEqual([
+    "cookiesGet",
+    "cookiesSet",
+  ]);
 });
 it.each([
   "//remote.example/",

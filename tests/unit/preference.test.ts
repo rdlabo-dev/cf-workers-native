@@ -1,6 +1,9 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { createFetchRuntime } from "../../src/cloudflare/workers/worker-runtime";
 import { workerFor } from "../helpers/isolated-worker";
+import { workersCapacitor } from "../../src/index";
+import { FetchImplementation } from "../../src/cloudflare/workers/feature";
+import { openFeature } from "../../src/shared/contracts";
 const cleanups: (() => void)[] = [];
 afterEach(() => {
   cleanups.splice(0).forEach((dispose) => dispose());
@@ -33,6 +36,40 @@ function setup(
   cleanups.push(() => runtime.dispose());
   return { runtime, source, direct, disposeDirect, workerHandler };
 }
+it("blocks offline module network access at both public entry points", async () => {
+  const network = vi.fn();
+  vi.stubGlobal("fetch", network);
+  const worker = {
+    offline: true,
+    createWorker: vi.fn(),
+    loadDirect: vi.fn(async () => {
+      await expect(fetch("https://outside.invalid/")).rejects.toThrow(
+        "offline",
+      );
+      return { fetch: () => new Response("local") };
+    }),
+  };
+  const options = { baseURL: "https://worker.invalid", worker };
+  await expect(openFeature(new FetchImplementation(options))).rejects.toThrow(
+    "workersCapacitor installer",
+  );
+  expect(worker.loadDirect).not.toHaveBeenCalled();
+  expect(() =>
+    workersCapacitor({
+      ...options,
+      worker: { ...worker, needsRemote: () => true },
+    }),
+  ).toThrow("cannot configure a remote Worker");
+  expect(network).not.toHaveBeenCalled();
+  const installed = workersCapacitor(options);
+  try {
+    await installed.ready;
+    expect(await (await fetch(options.baseURL)).text()).toBe("local");
+    expect(network).not.toHaveBeenCalled();
+  } finally {
+    await installed.dispose();
+  }
+});
 it("prefers a worker without loading the direct module", async () => {
   const { runtime, source } = setup();
   expect(await (await runtime.fetch("https://test/api")).text()).toBe("worker");

@@ -234,3 +234,71 @@ it("remote assets can import server WASM and binary files without shipping them 
     "outside the generated Worker graph",
   );
 });
+
+it("schedules numeric and named Cloudflare weekdays in UTC", async () => {
+  const { nextSchedule } =
+    await import("../../src/cloudflare/bindings/offline/scheduled.js");
+  const after = Date.UTC(2026, 11, 1);
+  expect(nextSchedule("0 0 * * 1", after)).toBe(Date.UTC(2026, 11, 6));
+  expect(nextSchedule("0 0 * * 2-6", after)).toBe(
+    nextSchedule("0 0 * * MON-FRI", after),
+  );
+  expect(nextSchedule("0 0 * * THU", after)).toBe(Date.UTC(2026, 11, 3));
+});
+
+it("supports local cron and requires explicit omissions for cloud-only services", async () => {
+  await configuration({
+    ai: { binding: "AI" },
+    triggers: { crons: ["0 * * * *"] },
+    kv_namespaces: [{ binding: "CACHE" }],
+  });
+  await expect(serverBindings(root, { execution: "offline" })).rejects.toThrow(
+    /AI/,
+  );
+  expect(
+    (
+      await serverBindings(root, {
+        execution: "offline",
+        offline: { unavailableBindings: ["AI"] },
+      })
+    ).offline?.crons,
+  ).toEqual(["0 * * * *"]);
+  const offline = { unavailableBindings: ["AI"], disableScheduled: true };
+  expect(
+    (await serverBindings(root, { execution: "offline", offline })).offline?.kv,
+  ).toEqual(["CACHE"]);
+  await expect(
+    serverBindings(root, {
+      execution: "offline",
+      offline,
+      kvExecution: { CACHE: "remote" },
+    }),
+  ).rejects.toThrow(/remote KV/);
+});
+
+it("honors server-only files and asset exclusions when packaging an offline edition", async () => {
+  const assets = resolve(root, "offline-assets");
+  await mkdir(assets);
+  await writeFile(resolve(assets, "index.html"), "public shell");
+  await writeFile(resolve(assets, "skip.txt"), "never ship this content");
+  await writeFile(resolve(assets, ".assetsignore"), "skip.txt");
+  await configuration({
+    assets: {
+      directory: "offline-assets",
+      binding: "ASSETS",
+      run_worker_first: true,
+    },
+  });
+  const modules = (serverOnly: string[]) =>
+    serverModules(resolve(root, "worker.js"), root, {
+      execution: "offline",
+      serverOnly,
+    }).get();
+  await expect(modules(["offline-assets/index.html"])).rejects.toThrow(
+    /server-only/,
+  );
+  const generated = await modules([]);
+  expect(generated.requiresRemote).toBe(false);
+  expect(generated.local).not.toContain("skip.txt");
+  expect(generated.inputs).toContain(resolve(assets, "index.html"));
+});

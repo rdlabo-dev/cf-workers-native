@@ -37,7 +37,7 @@ export function workersCapacitor<Env = Record<string, unknown>>(
   if (options.render !== undefined)
     validateRendering(options.render, options.baseURL);
   const original = globalThis.fetch;
-  const runtime = createFetchRuntime(options);
+  const runtime = createFetchRuntime(options, true);
   globalThis.fetch = runtime.fetch;
   installed = true;
   let disposed = false;

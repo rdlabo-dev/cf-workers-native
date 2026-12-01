@@ -50,6 +50,20 @@ await runtime.ready;
 
 The existing Worker handles page requests, loaders and actions. D1 access stays there. `publicDir` copies the generated client assets into the native app; the document host serves those exact paths locally, so hydration and client interactions use bundled JavaScript and CSS. `assetsExecution: "remote"` keeps the Worker ASSETS binding remote; it does not prevent serving bundled files. The report’s `mode: "worker"` describes server execution, not asset delivery. The library's document host displays the response as a document; see the [integration guide](integration.md) for Capacitor installation, authentication and document rendering. The native test uses this same configuration.
 
+## Authenticated offline edition
+
+Use `execution: "offline"`, the generated Worker and its Wrangler configuration in the Capacitor build. The offline plugin packages the declared asset directory, including the client manifest used during SSR. Use `publicDir: false` in that build. The generated configuration must point each D1 binding at the SQL migrations you intend to install. Supply a persistent signing secret generated separately on each device for local email/password accounts.
+
+The [native acceptance fixture](../demo/tests/void/offline/native.test.mjs) builds Void 1.1.12 with its Better Auth endpoints, authenticated page loader and form action. On iOS and Android it signs up, signs out, signs in, saves a message, uploads a photo and a 9 MiB PDF, and terminates the app during thumbnail processing. The relaunched app opens the photo and PDF from the list. It checks the transformed thumbnail, the PDF digest, a suffix-range response and rendered pixels on the first page. The fixture bundles PDF.js with its own client assets. The fixture uses the test shell in `demo/opennext` with the matching native plugin installed.
+
+With the library built and the Void sample and native shell dependencies installed, run these commands from the repository root using Node 24.21 or newer. Run one platform at a time because they share the test shell.
+
+```sh
+node demo/tests/void/offline/prepare.mjs
+UPSTREAM_PLATFORM=ios UPSTREAM_DEVICE=<simulator-UUID> node --test demo/tests/void/offline/native.test.mjs
+UPSTREAM_PLATFORM=android UPSTREAM_DEVICE=<emulator-serial> node --test demo/tests/void/offline/native.test.mjs
+```
+
 ## Public GET route execution
 
 The build plugins recognize the generated output of exactly Void 1.1.12 when `execution` contains explicit GET route permissions. It can isolate static public HTTP handlers and React Pages without server dependencies. D1-backed routes, mutations, requests with Cookie or Authorization headers, dynamic paths and framework-internal paths remain remote. Custom middleware, layouts and head configuration prevent this optimization. Unknown route registrations are rejected instead of dropping their middleware.
@@ -77,7 +91,7 @@ The browser test substitutes network delivery with local workerd. The native tes
 
 Use **1.1.12 or newer** for Capacitor iOS navigation. [Void 1.1.12](https://github.com/voidzero-dev/void/releases/tag/v1.1.12) includes our [upstream Capacitor navigation fix](https://github.com/voidzero-dev/void/pull/485). The tests use the published 1.1.12 packages without patching the router or changing Capacitor’s default `capacitor://localhost` origin. Versions before 1.1.12 reject that scheme; an initial HTML response alone does not establish working navigation.
 
-Void-specific physical-device acceptance, deployed Cloudflare integration, production authentication, native plugin events, Vue, Svelte, Solid, other Void bindings and whole-Worker local execution are unverified.
+Void-specific physical-device acceptance, deployed Cloudflare integration, production authentication, native plugin events, Vue, Svelte, Solid, Void integrations beyond the profiles above require separate verification.
 
 Build the Worker and Capacitor assets from the same application build. Deploying different client/server versions independently can break hydration or actions; an older installed app must remain compatible with your deployed Worker. Paths absent from the bundle still go to the Worker.
 

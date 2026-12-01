@@ -19,7 +19,7 @@ await runtime.ready;
 const response = await fetch("/api/hello");
 ```
 
-The existing UI keeps its ordinary Fetch calls. Matching requests use the configured local or remote Worker; requests outside the boundary keep their normal Fetch behavior. For cloud-dependent routes, configure the bindings and remote origin using the [integration guide](integration.md).
+The existing UI keeps its ordinary Fetch calls. Matching requests use the configured local or remote Worker; requests outside the boundary use the original Fetch implementation in connected modes. Offline mode rejects those requests, including requests for same-device files outside the configured path. For cloud-dependent routes, configure the bindings and remote origin using the [integration guide](integration.md).
 
 ## Execution preference
 
@@ -138,7 +138,7 @@ created outside this build pipeline (for example with `eval`) are rejected as AL
 scope callbacks. Cloudflare continues to use its native async context implementation.
 
 Document responses are fetched incrementally on iOS and Android. Native document
-uploads still cross a buffered boundary and reject above 8 MiB before concatenation;
-use the Fetch-only runtime for streaming uploads. LocalStorage KV stream reads decode
+uploads use a buffered boundary of 8 MiB per request, or 32 MiB in offline mode.
+Use the Fetch-only runtime for streaming uploads. LocalStorage KV stream reads decode
 bounded chunks lazily, but the storage API itself necessarily returns a complete
 encoded record. Its synchronous storage/quota limits still apply.
