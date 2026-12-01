@@ -22,18 +22,25 @@ function normalize(path: unknown): string {
 
 /** Called by generated bundle code; consumers do not invoke this directly. */
 export function registerVirtualFiles(
-  entries: Record<string, string | Uint8Array | { base64: string }>,
+  entries: Record<
+    string,
+    string | Uint8Array | { base64: string; bundlePath?: string }
+  >,
 ): void {
   for (const [path, contents] of Object.entries(entries)) {
-    const key = normalize(path);
-    files.set(
-      key,
+    const bytes =
       typeof contents === "string"
         ? encoder.encode(contents)
         : contents instanceof Uint8Array
           ? new Uint8Array(contents)
-          : Uint8Array.from(atob(contents.base64), (c) => c.charCodeAt(0)),
-    );
+          : Uint8Array.from(atob(contents.base64), (c) => c.charCodeAt(0));
+    files.set(normalize(path), bytes);
+    if (
+      typeof contents === "object" &&
+      "bundlePath" in contents &&
+      contents.bundlePath
+    )
+      files.set(normalize(contents.bundlePath), bytes);
   }
 }
 /** Test/reset helper. */

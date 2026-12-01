@@ -79,6 +79,50 @@ test(
     await a.waitForFunction(
       () => localStorage.getItem("healthyAlarm") === "fired",
     );
+    assert.equal(
+      await a.evaluate(() => window.call("/write-read?id=ordering")),
+      "[2,2,2]",
+    );
+    await a.waitForFunction(
+      () => JSON.parse(localStorage.getItem("legacy") ?? "[]").length === 2,
+    );
+    assert.deepEqual(
+      await a.evaluate(() => JSON.parse(localStorage.getItem("legacy"))),
+      [
+        [0, false, null],
+        [0, false, null],
+      ],
+    );
+    assert.equal(
+      await a.evaluate(() => localStorage.getItem("nextAlarm")),
+      "42",
+    );
+    assert.deepEqual(
+      await a.evaluate(() => JSON.parse(localStorage.getItem("retry-limit"))),
+      [[6, true, null]],
+    );
+    assert.equal(
+      await a.evaluate(() => window.call("/get-alarm?id=retry-limit")),
+      "null",
+    );
+    await a.evaluate(() => window.call("/alarm?id=resume"));
+    await a.waitForFunction(() => localStorage.hasOwnProperty("resume"));
+    await a.close();
+    a = await open();
+    await a.waitForFunction(
+      () => JSON.parse(localStorage.getItem("resume") ?? "[]").length === 2,
+    );
+    assert.deepEqual(
+      await a.evaluate(() => JSON.parse(localStorage.getItem("resume"))),
+      [
+        [0, false, null],
+        [1, true, null],
+      ],
+    );
+    assert.equal(
+      await a.evaluate(() => window.call("/get-alarm?id=resume")),
+      "null",
+    );
     await a.evaluate(() => window.call("/job"));
     for (const attempt of [1, 2]) {
       await a.waitForFunction(

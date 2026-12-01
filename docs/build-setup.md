@@ -164,6 +164,8 @@ export default defineConfig({
 
 ### esbuild
 
+For an offline Capacitor app, follow the [esbuild bootstrap and native installation steps](offline.md#build-with-esbuild). They include the `index.html` that Capacitor expects in its web directory.
+
 For esbuild, use the same application code with this build configuration:
 
 ```js

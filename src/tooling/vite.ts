@@ -513,7 +513,11 @@ export function workersCapacitorPlugin(
           this.error("Cannot resolve Worker entry: " + path);
         if (compilation) this.warn(compilation.message);
         const entry = resolved.id;
-        if (options.execution === "offline") return offlineSource(entry);
+        if (options.execution === "offline") {
+          for (const file of options.workerFiles ?? [])
+            this.addWatchFile(resolve(root, file));
+          return offlineSource(entry, await virtualFiles());
+        }
         const generated = entry + entrySuffix;
         if (existsSync(generated))
           this.error(

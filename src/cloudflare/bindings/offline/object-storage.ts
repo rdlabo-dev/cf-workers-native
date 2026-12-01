@@ -1,3 +1,4 @@
+import { alarmRecord, type AlarmRecord } from "./alarms.js";
 import { OfflineStore } from "./store.js";
 type Query = {
   prefix?: string;
@@ -37,6 +38,7 @@ function objectEntries(key: string | Record<string, unknown>, value?: unknown) {
     : Object.entries(key);
 }
 export class ObjectStorage {
+  private runningAlarm?: string;
   constructor(
     private store: OfflineStore,
     private binding: string,
@@ -50,36 +52,69 @@ export class ObjectStorage {
   private alarmKey() {
     return ["alarm", this.binding, this.id];
   }
+  async runAlarm(version: string, run: () => Promise<void>) {
+    if (
+      alarmRecord(await this.store.read<AlarmRecord | number>(this.alarmKey()))
+        ?.version !== version
+    )
+      return;
+    this.runningAlarm = version;
+    try {
+      await run();
+    } finally {
+      await this.flush();
+      this.runningAlarm = undefined;
+    }
+  }
+  flush() {
+    return navigator.locks.request(this.lock, () => {});
+  }
   getAlarm() {
-    return this.store
-      .read<number>(this.alarmKey())
-      .then((value) => value ?? null);
+    return navigator.locks.request(this.lock, async () => {
+      const record = alarmRecord(
+        await this.store.read<AlarmRecord | number>(this.alarmKey()),
+      );
+      return record && record.version !== this.runningAlarm
+        ? record.time
+        : null;
+    });
   }
   async setAlarm(value: Date | number) {
     const time = Number(value);
     if (!Number.isSafeInteger(time) || time < 0)
       throw new RangeError("Invalid alarm time");
-    await this.store.put(this.alarmKey(), time);
+    await navigator.locks.request(this.lock, () =>
+      this.store.put(this.alarmKey(), {
+        version: crypto.randomUUID(),
+        time,
+        due: time,
+        attempts: 0,
+      } satisfies AlarmRecord),
+    );
     this.wake();
   }
   deleteAlarm() {
-    return this.store.remove([this.alarmKey()]);
+    return navigator.locks.request(this.lock, () =>
+      this.store.remove([this.alarmKey()]),
+    );
   }
   get(key: string | string[]) {
-    if (typeof key === "string") return this.store.read(this.key(key));
-    return this.store.transaction<Map<string, unknown>>(
-      "readonly",
-      (store, done) => {
-        const data = new Map<string, unknown>();
-        done(data);
-        for (const item of [...new Set(key)].sort()) {
-          const read = store.get(this.key(item));
-          read.onsuccess = () => {
-            if (read.result !== undefined) data.set(item, read.result);
-          };
-        }
-      },
-    );
+    return navigator.locks.request(this.lock, () => {
+      if (typeof key === "string") return this.store.read(this.key(key));
+      return this.store.transaction<Map<string, unknown>>(
+        "readonly",
+        (store, done) => {
+          const data = new Map<string, unknown>();
+          done(data);
+          for (const item of [...new Set(key)].sort()) {
+            const read = store.get(this.key(item));
+            read.onsuccess = () => {
+              if (read.result !== undefined) data.set(item, read.result);
+            };
+          }
+        },
+      );
+    });
   }
   put(key: string | Record<string, unknown>, value?: unknown) {
     const entries = objectEntries(key, value);
@@ -130,7 +165,9 @@ export class ObjectStorage {
     );
   }
   async list(query?: Query) {
-    return list(await this.snapshot(), query);
+    return navigator.locks.request(this.lock, async () =>
+      list(await this.snapshot(), query),
+    );
   }
   deleteAll() {
     return navigator.locks.request(this.lock, () =>

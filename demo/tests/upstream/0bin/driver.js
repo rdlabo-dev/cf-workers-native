@@ -71,11 +71,13 @@
         await wait(
           () => preview()?.naturalWidth === 2 && preview()?.naturalHeight === 1,
         );
+        const image = preview();
+        await image.decode();
         const canvas = document.createElement("canvas");
         canvas.width = 2;
         canvas.height = 1;
         const context = canvas.getContext("2d");
-        context.drawImage(preview(), 0, 0);
+        context.drawImage(image, 0, 0);
         const pixels = context.getImageData(0, 0, 2, 1).data;
         if (pixels.join(",") !== "245,0,0,255,0,180,35,255")
           throw Error(

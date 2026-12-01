@@ -15,6 +15,23 @@ export default class OfflineVoidFixture extends app {
     const env = this.env;
     try {
       const path = new URL(request.url).pathname;
+      if (path.startsWith("/__cookie/")) {
+        if (request.method === "POST")
+          return new Response(null, {
+            headers: {
+              "set-cookie":
+                path === "/__cookie/login"
+                  ? "slash=present; Path=/__cookie/account/; HttpOnly"
+                  : "encoded=present; HttpOnly",
+            },
+          });
+        const expected =
+          path === "/__cookie/account/" ? "slash=present" : "encoded=present";
+        const received = (request.headers.get("cookie") || "").split("; ");
+        return new Response(null, {
+          status: received.includes(expected) ? 204 : 401,
+        });
+      }
       if (path === "/__offline_report") {
         report(await request.json());
         return new Response(null, { status: 204 });

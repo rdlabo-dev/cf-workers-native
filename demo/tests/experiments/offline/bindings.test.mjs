@@ -27,6 +27,7 @@ test(
     await mkdir(join(root, "migrations"));
     await mkdir(join(root, "assets/icons"), { recursive: true });
     await writeFile(join(root, "assets/icons/写真 100%.txt"), "asset");
+    await writeFile(join(root, "template.txt"), "packaged template");
     await writeFile(
       join(root, "migrations/0001.sql"),
       "CREATE TABLE notes (id INTEGER PRIMARY KEY, title TEXT NOT NULL);",
@@ -70,7 +71,11 @@ test(
         platform: "browser",
         outdir: out,
         plugins: [
-          workersCapacitorPlugin({ execution: "offline", worker: "worker.js" }),
+          workersCapacitorPlugin({
+            execution: "offline",
+            worker: "worker.js",
+            workerFiles: ["template.txt"],
+          }),
         ],
         logLevel: "silent",
       });
@@ -82,6 +87,7 @@ test(
         join(root, "profile"),
         { headless: true },
       );
+      t.after(() => context.close());
       await context.route("**/*", (route) => {
         const url = route.request().url();
         if (url === "https://app.invalid/")
@@ -110,6 +116,12 @@ test(
     }
     let session = await open();
     try {
+      assert.deepEqual(
+        await session.page.evaluate(async () =>
+          (await fetch("/template")).json(),
+        ),
+        ["packaged template", "packaged template"],
+      );
       assert.deepEqual(
         await session.page.evaluate(async () => {
           const encoded = "/icons/" + encodeURIComponent("写真 100%.txt");
