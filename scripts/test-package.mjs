@@ -46,6 +46,11 @@ const pack = JSON.parse(
     },
   ),
 )[0];
+const hasOfflineWorker = pack.files.some(
+  (file) => file.path === "dist/cloudflare/bindings/offline/runtime.js",
+);
+if (!process.env.CONSUMER_PACKAGE)
+  assert.ok(hasOfflineWorker, "Missing packed offline runtime");
 console.log(`Consumer package: ${pack.name}@${pack.version} (${temp})`);
 for (const required of [
   "dist/ios.js",
@@ -159,6 +164,20 @@ execFileSync(
   [
     "install",
     join(temp, pack.filename),
+    ...(hasOfflineWorker
+      ? [
+          "@playwright/test@" +
+            JSON.parse(
+              await readFile(
+                new URL(
+                  "../node_modules/@playwright/test/package.json",
+                  import.meta.url,
+                ),
+                "utf8",
+              ),
+            ).version,
+        ]
+      : []),
     "vite@7.3.7",
     "esbuild@0.28.2",
     "hono@4.13.13",
@@ -169,6 +188,23 @@ execFileSync(
   ],
   { cwd: temp, stdio: "pipe" },
 );
+// Exercise the installed public build and runtime exports from a separate app.
+if (hasOfflineWorker) {
+  const fixture = "demo/tests/experiments/offline";
+  const destination = join(temp, fixture);
+  await mkdir(destination, { recursive: true });
+  for (const file of ["worker.js", "bindings.test.mjs"]) {
+    await cp(join(root, fixture, file), join(destination, file));
+  }
+  execFileSync(
+    process.execPath,
+    ["--test", join(destination, "bindings.test.mjs")],
+    {
+      cwd: temp,
+      stdio: "inherit",
+    },
+  );
+}
 // The consumer test needs web sources only, not native projects/build outputs.
 for (const entry of [
   "tests/scripts/build-tools.mjs",

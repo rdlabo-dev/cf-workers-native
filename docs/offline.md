@@ -2,16 +2,35 @@
 
 Set `execution: "offline"` on the mobile Vite or esbuild plugin. The build bundles the complete Worker, its declared static assets and SQLite when a D1 binding is present. The installed app can initialize its database on first launch without a development server, Cloudflare credentials or a connection.
 
+## Install and build the mobile app
+
+1. Set up Capacitor 8 using [the installation steps](integration.md#2-install-capacitor-and-this-package). For the Vite example, install Vite 7 in the mobile package. Stable npm releases through `0.1.8` predate offline execution. Pin a published version that contains this feature, or [install a tarball built from this revision](native-embedding.md#install-a-local-sdk-tarball). Check the installed version with `npm ls cf-workers-native`.
+2. Create the [mobile bootstrap HTML and Capacitor configuration](integration.md#3-configure-and-build-the-native-application), with `webDir: "www"`. For a Worker in `src/worker.ts` and Wrangler configuration at the project root, use this mobile Vite configuration. Change the two paths to match your app. For a framework with a generated Worker such as Void, build the web app first and use its generated entry and Wrangler configuration.
+3. Initialize the Worker from `capacitor/main.ts`, then build and sync each platform as shown below.
+
 ```ts
-// Mobile build configuration
-workersCapacitorPlugin({
-  worker: "./src/worker.ts",
-  execution: "offline",
+// capacitor/vite.config.ts
+import { fileURLToPath } from "node:url";
+import { defineConfig } from "vite";
+import { workersCapacitorPlugin } from "cf-workers-native/tooling/vite";
+
+const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+export default defineConfig({
+  root: here("."),
+  publicDir: false,
+  plugins: [
+    workersCapacitorPlugin({
+      worker: here("../src/worker.ts"),
+      workerConfig: here("../wrangler.jsonc"),
+      execution: "offline",
+    }),
+  ],
+  build: { outDir: here("../www"), emptyOutDir: true, target: "es2022" },
 });
 ```
 
 ```ts
-// App startup
+// capacitor/main.ts
 import { workersCapacitor } from "cf-workers-native/capacitor";
 
 const app = workersCapacitor({
@@ -20,6 +39,23 @@ const app = workersCapacitor({
 });
 await app.ready;
 ```
+
+```sh
+npx vite build --config capacitor/vite.config.ts
+# Add each target once.
+npx cap add ios
+npx cap add android
+```
+
+For Android, apply the [Gradle packaging rules](development.md#capacitor-native-demo) to the generated app before its first native build. Then sync and run the chosen target.
+
+```sh
+npx cap sync
+npx cap run ios
+# Or use npx cap run android.
+```
+
+For the first launch, disable the device network before opening the installed app. Open a page, submit a record and attach a file through your app's UI. Terminate and reopen the app, then read back the record and attachment. For an update, keep the same app ID, origin, Worker name and binding names, add the next SQL file to the configured migrations directory, rebuild and sync, and install over the existing app. Verify both the old data and the new schema. Uninstalling the app clears the test data.
 
 Use the `workersCapacitor` installer for offline execution. It installs the outbound fetch policy before loading the Worker. The standalone `FetchImplementation` feature rejects offline builds at startup.
 

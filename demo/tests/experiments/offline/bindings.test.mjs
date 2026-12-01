@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { chromium } from "@playwright/test";
-import { workersCapacitorPlugin } from "../../../../dist/tooling/esbuild.js";
+import { workersCapacitorPlugin } from "cf-workers-native/tooling/esbuild";
 
 test(
   "offline esbuild entry persists local bindings across browser restarts",

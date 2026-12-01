@@ -24,9 +24,9 @@ await symlink(
 ).catch((e) => {
   if (e.code !== "EEXIST") throw e;
 });
-await cp(new URL("./auth.ts", import.meta.url), join(root, "auth.ts"));
+await cp(join(sample, "offline-fixture/auth.ts"), join(root, "auth.ts"));
 await cp(
-  new URL("./profile.ts", import.meta.url),
+  join(sample, "offline-fixture/profile.ts"),
   join(root, "routes/api/profile.ts"),
 );
 const page = join(root, "pages/index.server.ts");
@@ -42,7 +42,7 @@ await writeFile(
       ),
 );
 const component = join(root, "Attachments.tsx");
-await cp(new URL("./attachments.tsx", import.meta.url), component);
+await cp(join(sample, "offline-fixture/attachments.tsx"), component);
 const home = join(root, "pages/index.tsx");
 await writeFile(
   home,

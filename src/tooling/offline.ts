@@ -125,6 +125,10 @@ export async function compileOffline(
       directory,
       declaration?.migrations_dir ?? "migrations",
     );
+    if (declaration?.migrations_dir && !existsSync(path))
+      throw new Error(
+        `Offline D1 binding ${name} cannot find migrations_dir: ${path}`,
+      );
     if (existsSync(path))
       for (const file of (await readdir(path))
         .filter((f) => f.endsWith(".sql"))
@@ -156,6 +160,8 @@ export async function compileOffline(
     consumers,
     images,
     assets,
+    migrations,
+    crons,
   };
 
   const wasm = d1.length
@@ -172,14 +178,15 @@ export async function compileOffline(
       await import("../cloudflare/bindings/offline/scheduled.js");
     for (const cron of crons) nextSchedule(cron, Date.now());
   }
-  const imports = classes.map((name, i) => name + " as objectClass" + i);
+  const imports = classes.map(
+    (name, i) => JSON.stringify(name) + " as objectClass" + i,
+  );
   const constructors = classes.map(
     (name, i) => `[${JSON.stringify(name)}]: objectClass${i}`,
   );
-  const databases = d1.map((name) => {
-    const key = JSON.stringify(name);
-    return `[${key}]: new LocalD1(store, ${key}, wasm, ${JSON.stringify(migrations[name])})`;
-  });
+  const databases = d1.length
+    ? "store => Object.fromEntries(Object.entries(plan.migrations).map(([name, files]) => [name, new LocalD1(store, name, wasm, files)]))"
+    : "() => ({})";
   const local = `import worker, { ${imports.join(", ")} } from ${JSON.stringify(entry)};
 import { offlineWorker } from ${runtime("runtime")};
 ${d1.length ? `import { LocalD1 } from ${runtime("d1")};` : ""}
@@ -187,7 +194,7 @@ ${crons.length ? `import {startSchedules} from ${runtime("scheduled")};` : ""}
 const wasm = ${JSON.stringify(wasm)};
 const plan = JSON.parse(${JSON.stringify(JSON.stringify(plan))});
 const classes = { ${constructors.join(", ")} };
-export default () => offlineWorker(worker, plan, classes, store => ({ ${databases.join(", ")} })${crons.length ? `,(store, fire)=>startSchedules(store,plan.name,${JSON.stringify(crons)},fire)` : ""});`;
+export default () => offlineWorker(worker, plan, classes, ${databases}${crons.length ? `,(store, fire)=>startSchedules(store,plan.name,plan.crons,fire)` : ""});`;
   const reason = "Offline execution uses persistent on-device bindings";
   return {
     mode: "worker" as const,

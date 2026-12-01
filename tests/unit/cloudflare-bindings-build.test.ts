@@ -302,3 +302,14 @@ it("honors server-only files and asset exclusions when packaging an offline edit
   expect(generated.local).not.toContain("skip.txt");
   expect(generated.inputs).toContain(resolve(assets, "index.html"));
 });
+
+it("reports a missing configured D1 migrations directory before packaging", async () => {
+  await configuration({
+    d1_databases: [{ binding: "DB", migrations_dir: "missing-sql" }],
+  });
+  await expect(
+    serverModules(resolve(root, "worker.js"), root, {
+      execution: "offline",
+    }).get(),
+  ).rejects.toThrow(/DB cannot find migrations_dir: .*missing-sql/);
+});

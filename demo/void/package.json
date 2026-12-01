@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "typecheck:offline-fixture": "tsc -p offline-fixture"
   },
   "dependencies": {
     "hono": "^4.11.9",
