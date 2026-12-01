@@ -9,7 +9,7 @@ import { workersCapacitorPlugin as esbuildPlugin } from "cf-workers-native/tooli
 import { workersCapacitorPlugin as vitePlugin } from "cf-workers-native/tooling/vite";
 
 for (const tool of ["vite", "esbuild"] as const)
-  for (const execution of ["local", "network"] as const)
+  for (const execution of ["local", "network", "offline"] as const)
     it(`${tool}: ${execution} preserves the runtime-file distribution boundary`, async () => {
       const root = await mkdtemp(resolve(tmpdir(), "execution-files-"));
       try {

@@ -20,6 +20,12 @@
         return;
       }
       const registered = localStorage.getItem("signup");
+      await fetch("/__cookie/login", { method: "POST" });
+      await fetch("/__cookie/a%20b/login", { method: "POST" });
+      for (const path of ["/__cookie/account/", "/__cookie/a%20b/profile"]) {
+        if ((await fetch(path)).status !== 204)
+          throw Error("Missing scoped cookie on " + path);
+      }
       const profile = await fetch("/api/profile");
       if (profile.status !== 401)
         throw Error("Expected protected profile, got " + profile.status);

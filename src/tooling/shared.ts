@@ -175,14 +175,18 @@ export function compatibilityDependencies(): string[] {
     ...Object.keys(builtinAliases()),
   ];
 }
+function registerWorkerFiles(virtualFiles?: string) {
+  return virtualFiles
+    ? `const { registerVirtualFiles } = await import("node:fs");\nregisterVirtualFiles(${virtualFiles});\n`
+    : "";
+}
+
 export function workerEntry(entry: string, virtualFiles?: string) {
   // WebKit can evaluate a Worker entry twice when a dynamic child imports its
   // exports. Keep the bootstrap free of exports and all shared code in children.
   // Older WebKit does not deliver rejected module evaluation to Worker.onerror;
   // explicitly report startup failure before the parent waits indefinitely.
-  const files = virtualFiles
-    ? `const { registerVirtualFiles } = await import(${JSON.stringify(nodeCompatPath("fs"))});\nregisterVirtualFiles(${virtualFiles});\n`
-    : "";
+  const files = registerWorkerFiles(virtualFiles);
   return `try {\nconst { initializeWorkerNetwork } = await import(${JSON.stringify(networkRelayPath)});\nawait initializeWorkerNetwork();\nawait import(${JSON.stringify(globalsInstallPath)});\n${files}const { default: worker } = await import(${JSON.stringify(entry)});\nconst { serve } = await import(${JSON.stringify(transportPath)});\nserve(worker);\n} catch (error) {\nself.postMessage({ type: "startup-error", name: error instanceof Error ? error.name : "Error", message: error instanceof Error ? error.message : String(error) });\n}`;
 }
 export function workerSource(
@@ -197,12 +201,12 @@ export const globalsInjectPath = fileURLToPath(
   new URL("../shared/globals/inject.js", import.meta.url),
 );
 
-export function offlineSource(entry: string) {
+export function offlineSource(entry: string, virtualFiles?: string) {
   return `import { installNodeGlobals } from ${JSON.stringify(globalsPath)};
 export default {offline:true, requiresRemote:false, createWorker(){ throw new Error("Offline bindings require direct execution"); }, async loadDirect(env,deferStartUntilFetch){
   const dispose = installNodeGlobals();
   try {
-    const handler = (await import(${JSON.stringify(entry)})).default();
+    ${registerWorkerFiles(virtualFiles)}const handler = (await import(${JSON.stringify(entry)})).default();
     try { if(!deferStartUntilFetch) handler.start(env ?? {}); } catch(error){ handler.close(); throw error; }
     return {handler, dispose() { try { handler.close(); } finally { dispose(); } }};
   }

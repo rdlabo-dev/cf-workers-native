@@ -1,3 +1,7 @@
+import { readFileSync } from "node:fs";
+
+const template = readFileSync("template.txt", "utf8");
+
 export class Counter {
   constructor(state) {
     this.state = state;
@@ -47,6 +51,8 @@ export default {
   },
   async fetch(req, { DB, KV, IMAGES, COUNTERS, JOBS, ASSETS }) {
     switch (new URL(req.url).pathname) {
+      case "/template":
+        return Response.json([template, readFileSync("template.txt", "utf8")]);
       case "/asset-probe":
         return ASSETS.fetch(
           new URL(new URL(req.url).searchParams.get("path"), req.url),

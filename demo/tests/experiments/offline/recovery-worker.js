@@ -12,16 +12,56 @@ class Counter {
     });
   }
   async fetch(request) {
-    if (new URL(request.url).pathname === "/alarm") {
+    const path = new URL(request.url).pathname;
+    if (path === "/get-alarm")
+      return Response.json(await this.state.storage.getAlarm());
+    if (path === "/write-read") {
+      const s = this.state.storage;
+      await s.put("value", 1);
+      const [, single, multiple, listed] = await Promise.all([
+        s.put("value", 2),
+        s.get("value"),
+        s.get(["value"]),
+        s.list(),
+      ]);
+      return Response.json([
+        single,
+        multiple.get("value"),
+        listed.get("value"),
+      ]);
+    }
+    if (path === "/alarm") {
       await this.state.storage.setAlarm(Date.now() + 200);
       return new Response();
     }
     await this.state.storage.put("count", ++this.count);
     return new Response(String(this.count));
   }
-  async alarm() {
-    if (this.state.id.toString() === "a-poison")
-      throw new Error("First alarm fails permanently");
+  async alarm({ retryCount, isRetry }) {
+    const id = this.state.id.toString();
+    if (id === "legacy" || id === "retry-limit" || id === "resume") {
+      const observations = JSON.parse(localStorage.getItem(id) ?? "[]");
+      observations.push([
+        retryCount,
+        isRetry,
+        await this.state.storage.getAlarm(),
+      ]);
+      localStorage.setItem(id, JSON.stringify(observations));
+      if (id === "legacy" && observations.length === 1) {
+        if ((await this.state.storage.getAlarm()) === null) {
+          await this.state.storage.setAlarm(42);
+          localStorage.setItem(
+            "nextAlarm",
+            String(await this.state.storage.getAlarm()),
+          );
+        }
+      }
+      if (id === "retry-limit" || (id === "resume" && !isRetry)) {
+        throw new Error("Test alarm delivery failure");
+      }
+      return;
+    }
+    if (id === "a-poison") throw new Error("First alarm fails permanently");
     localStorage.setItem("healthyAlarm", "fired");
   }
 }
@@ -81,6 +121,13 @@ const plan = {
 const seed = new OfflineStore(workerName);
 if (!localStorage.getItem("initialized")) {
   // Seed two missed schedules to test catch-up without advancing real time.
+  await seed.put(["alarm", "COUNTERS", "legacy"], 42);
+  await seed.put(["alarm", "COUNTERS", "retry-limit"], {
+    version: "last-delivery",
+    time: 42,
+    due: 42,
+    attempts: 6,
+  });
   for (const cron of crons) await seed.put(["cron", cron], 123456);
   await seed.put(["cache", "default", "https://app.invalid/article"], {
     status: 200,

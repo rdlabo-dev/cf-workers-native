@@ -176,15 +176,16 @@ export function workersCapacitorPlugin(
       const virtualFiles = () =>
         readWorkerFiles(root, options.workerFiles, options.serverOnly);
       await compatibilityPlugin().setup(build);
-      build.onLoad({ filter: /configured\.js$/ }, ({ path }) => {
+      build.onLoad({ filter: /configured\.js$/ }, async ({ path }) => {
         if (path !== configuredPath) return;
         return {
           contents:
             options.execution === "offline"
-              ? offlineSource(entry)
+              ? offlineSource(entry, await virtualFiles())
               : workerSource(entry, "workers-capacitor:factory", selector),
           loader: "js",
           resolveDir: root,
+          watchFiles: options.workerFiles?.map((file) => resolve(root, file)),
         };
       });
       build.onResolve(

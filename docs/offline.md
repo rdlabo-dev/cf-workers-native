@@ -4,9 +4,24 @@ Set `execution: "offline"` on the mobile Vite or esbuild plugin. The build bundl
 
 ## Install and build the mobile app
 
-1. Set up Capacitor 8 using [the installation steps](integration.md#2-install-capacitor-and-this-package). For the Vite example, install Vite 7 in the mobile package. Stable npm releases through `0.1.8` predate offline execution. Pin a published version that contains this feature, or [install a tarball built from this revision](native-embedding.md#install-a-local-sdk-tarball). Check the installed version with `npm ls cf-workers-native`.
-2. Create the [mobile bootstrap HTML and Capacitor configuration](integration.md#3-configure-and-build-the-native-application), with `webDir: "www"`. For a Worker in `src/worker.ts` and Wrangler configuration at the project root, use this mobile Vite configuration. Change the two paths to match your app. For a framework with a generated Worker such as Void, build the web app first and use its generated entry and Wrangler configuration.
-3. Initialize the Worker from `capacitor/main.ts`, then build and sync each platform as shown below.
+1. Set up Capacitor 8 using [the installation steps](integration.md#2-install-capacitor-and-this-package). Stable npm releases through `0.1.8` predate offline execution. Pin a published version that contains this feature, or [install a tarball built from this revision](native-embedding.md#install-a-local-sdk-tarball). Check the installed version with `npm ls cf-workers-native`.
+2. Create the [mobile bootstrap HTML and Capacitor configuration](integration.md#3-configure-and-build-the-native-application), with `webDir: "www"`. The examples below assume a Worker in `src/worker.ts` and Wrangler configuration at the project root. Change those paths to match your app. For a framework with a generated Worker such as Void, build the web app first and use its generated entry and Wrangler configuration.
+3. Initialize the Worker from `capacitor/main.ts`:
+
+```ts
+// capacitor/main.ts
+import { workersCapacitor } from "cf-workers-native/capacitor";
+
+const app = workersCapacitor({
+  baseURL: "https://notes.invalid",
+  render: "/",
+});
+await app.ready;
+```
+
+### Build with Vite
+
+Install Vite 7 in the app package (`npm install -D vite@7`). Use `<script type="module" src="/main.ts"></script>` in `capacitor/index.html`.
 
 ```ts
 // capacitor/vite.config.ts
@@ -29,19 +44,62 @@ export default defineConfig({
 });
 ```
 
-```ts
-// capacitor/main.ts
-import { workersCapacitor } from "cf-workers-native/capacitor";
+```sh
+npx vite build --config capacitor/vite.config.ts
+```
 
-const app = workersCapacitor({
-  baseURL: "https://notes.invalid",
-  render: "/",
+### Build with esbuild
+
+Install esbuild in the app package (`npm install -D esbuild@0.28`). In `capacitor/index.html`, point the module script at the **built** bootstrap:
+
+```html
+<script type="module" src="/main.js"></script>
+```
+
+Reserve `www` for generated files. The script clears that directory on each build so removed assets disappear from the installed app. It then copies the HTML before the plugin inventories the files for native document rendering. Run it from the app package root.
+
+```js
+// capacitor/build.mjs
+import { copyFile, mkdir, rm } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
+import { workersCapacitorPlugin } from "cf-workers-native/tooling/esbuild";
+
+const appRoot = new URL("../", import.meta.url);
+const output = new URL("www/", appRoot);
+await rm(output, { recursive: true, force: true });
+await mkdir(output);
+await copyFile(
+  new URL("index.html", import.meta.url),
+  new URL("index.html", output),
+);
+await build({
+  absWorkingDir: fileURLToPath(appRoot),
+  entryPoints: ["capacitor/main.ts"],
+  outdir: "www",
+  bundle: true,
+  format: "esm",
+  platform: "browser",
+  target: "es2022",
+  plugins: [
+    workersCapacitorPlugin({
+      worker: "./src/worker.ts",
+      workerConfig: "./wrangler.jsonc",
+      execution: "offline",
+    }),
+  ],
 });
-await app.ready;
 ```
 
 ```sh
-npx vite build --config capacitor/vite.config.ts
+node capacitor/build.mjs
+```
+
+### Install on a device
+
+After either build produces `www/index.html` and its referenced JavaScript, add the platforms you want to run.
+
+```sh
 # Add each target once.
 npx cap add ios
 npx cap add android

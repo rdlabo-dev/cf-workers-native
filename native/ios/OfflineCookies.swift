@@ -33,7 +33,11 @@ final class OfflineCookies {
         return ((sessions[url.host!] ?? []) + persistent).filter { ($0.expires ?? .distantFuture) > Date() }
     }
     func get(_ url: URL) throws -> String {
-        let path = url.path.isEmpty ? "/" : url.path
+        // Cookie paths match the HTTP path, including escapes and trailing slashes.
+        guard let encodedPath = URLComponents(url: url, resolvingAgainstBaseURL: false)?.percentEncodedPath else {
+            throw URLError(.badURL)
+        }
+        let path = encodedPath.isEmpty ? "/" : encodedPath
         return try entries(url).filter { cookie in
             path == cookie.path || path.hasPrefix(cookie.path.hasSuffix("/") ? cookie.path : cookie.path + "/")
         }.sorted { $0.path.count > $1.path.count }.map { "\($0.name)=\($0.value)" }.joined(separator: "; ")
