@@ -1,3 +1,4 @@
+import { WakeTimer } from "./wake-timer.js";
 import type { OfflineStore } from "./store.js";
 import type { WorkerContext } from "../../workers/types.js";
 import { runWithRequestScope } from "../../../shared/request-scope.js";
@@ -29,9 +30,11 @@ function delay(seconds = 0) {
   return seconds * 1000;
 }
 export class LocalQueues {
-  private timer?: ReturnType<typeof setTimeout>;
-  private closed = false;
-  private deadline = Infinity;
+  private readonly timer = new WakeTimer(
+    () => this.drain(),
+    "Local queue delivery failed",
+    1000,
+  );
   constructor(
     private store: OfflineStore,
     private name: string,
@@ -80,33 +83,16 @@ export class LocalQueues {
     };
   }
   close() {
-    this.closed = true;
-    clearTimeout(this.timer);
+    this.timer.close();
   }
   wake(ms = 0) {
-    if (this.closed || !this.consumers.length) return;
-    const deadline = Date.now() + Math.max(0, ms);
-    if (deadline >= this.deadline) return;
-    this.deadline = deadline;
-    clearTimeout(this.timer);
-    this.timer = setTimeout(
-      () => {
-        this.deadline = Infinity;
-        void this.drain().catch((error) => {
-          if (!this.closed) {
-            console.error("Local queue delivery failed", error);
-            this.wake(1000);
-          }
-        });
-      },
-      Math.max(0, Math.min(ms, 2147483647)),
-    );
+    if (this.consumers.length) this.timer.wake(ms);
   }
   private async drain() {
     await navigator.locks.request(
       "cf-workers-native/queue/" + this.name,
       async () => {
-        if (this.closed) return;
+        if (this.timer.closed) return;
         let soon = Infinity;
         for (const consumer of this.consumers) {
           const range = IDBKeyRange.bound(

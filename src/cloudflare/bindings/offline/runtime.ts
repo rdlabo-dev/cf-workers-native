@@ -1,5 +1,7 @@
-import { ObjectStorage } from "./object-storage.js";
-import { LocalAlarms, type Alarm, type AlarmInfo } from "./alarms.js";
+import {
+  startDurableObjects,
+  type DurableObjectConstructor,
+} from "./durable-objects.js";
 import { LocalStorageKV } from "../kv/index.js";
 import { installOfflineCaches } from "./cache.js";
 import { LocalImages } from "./images.js";
@@ -26,108 +28,6 @@ export interface OfflinePlan {
   assets?: OfflineAssets;
 }
 type Env = Record<string, unknown>;
-interface Instance {
-  alarm?(info: AlarmInfo): Promise<void>;
-  fetch(request: Request): Promise<Response>;
-}
-type Constructor = new (state: unknown, env: Env) => Instance;
-
-function namespace(
-  store: OfflineStore,
-  binding: string,
-  ObjectType: Constructor,
-  env: Env,
-  name: string,
-  alarms: LocalAlarms,
-) {
-  const owner = crypto.randomUUID();
-  const instances = new Map<
-    string,
-    { instance: Instance; storage: ObjectStorage; ready: Promise<unknown> }
-  >();
-  function dispatch<T>(id: string, run: () => Promise<T>) {
-    return navigator.locks.request(
-      JSON.stringify(["cf-workers-native", name, binding, id]),
-      run,
-    );
-  }
-  async function getInstance(id: string) {
-    const ownerKey = ["do-owner", binding, id];
-    let object = instances.get(id);
-    if (object && (await store.read(ownerKey)) !== owner) {
-      instances.delete(id);
-      object = undefined;
-    }
-    if (!object) {
-      // A different WebView may have changed the object's persisted state
-      // since our last dispatch. Transfer ownership before initialization.
-      await store.put(ownerKey, owner);
-      const state = { ready: Promise.resolve() as Promise<unknown> };
-      const storage = new ObjectStorage(
-        store,
-        binding,
-        id,
-        JSON.stringify(["cf-workers-native/storage", name, binding, id]),
-        () => alarms.wake(),
-      );
-      const instance = new ObjectType(
-        {
-          id,
-          storage,
-          blockConcurrencyWhile: (run: () => Promise<unknown>) => {
-            const result = run();
-            state.ready = Promise.all([state.ready, result]).then(() => {});
-            void state.ready.catch(() => {});
-            return result;
-          },
-          getWebSockets: () => [],
-        },
-        env,
-      );
-      object = {
-        instance,
-        storage,
-        get ready() {
-          return state.ready;
-        },
-      };
-      instances.set(id, object);
-    }
-    try {
-      await object.ready;
-    } catch (error) {
-      instances.delete(id);
-      throw error;
-    }
-    return object;
-  }
-  function get(id: string) {
-    return {
-      fetch: (input: RequestInfo, init?: RequestInit) =>
-        dispatch(id, async () => {
-          const { instance, storage } = await getInstance(id);
-          try {
-            return await instance.fetch(new Request(input, init));
-          } finally {
-            await storage.flush();
-          }
-        }),
-    };
-  }
-  return {
-    binding: { idFromName: (name: string) => name, get, getByName: get },
-    alarm: (alarm: Alarm) =>
-      dispatch(alarm.id, () =>
-        alarms.deliver(alarm, async (info) => {
-          const { instance, storage } = await getInstance(alarm.id);
-          if (!instance.alarm) throw new Error("Object has no alarm handler");
-          await storage.runAlarm(alarm.version, () =>
-            runWithRequestScope(() => instance.alarm!(info), env),
-          );
-        }),
-      ),
-  };
-}
 function assetResponse(
   assets: OfflineAssets,
   request: Request,
@@ -163,7 +63,7 @@ type Entrypoint = new (ctx: WorkerContext, env: Env) => Module;
 export function offlineWorker(
   worker: Module | Entrypoint,
   plan: OfflinePlan,
-  classes: Record<string, Constructor>,
+  classes: Record<string, DurableObjectConstructor>,
   databases: (store: OfflineStore) => Env,
   schedules?: (
     store: OfflineStore,
@@ -176,13 +76,13 @@ export function offlineWorker(
   let env: Env | undefined;
   let stopSchedules: (() => void) | undefined;
   let releaseCaches: (() => void) | undefined;
-  let alarms: LocalAlarms | undefined;
+  let stopObjects: (() => void) | undefined;
   let queues: LocalQueues | undefined;
   const assets = plan.assets;
   return {
     close() {
       queues?.close();
-      alarms?.close();
+      stopObjects?.();
       stopSchedules?.();
       releaseCaches?.();
       store.close();
@@ -217,25 +117,13 @@ export function offlineWorker(
           JSON.stringify([plan.name, name]),
         ).create();
       for (const name of plan.r2) bindings[name] = new LocalBucket(store, name);
-      if (Object.keys(plan.objects).length) {
-        const handlers = new Map<string, ReturnType<typeof namespace>>();
-        alarms = new LocalAlarms(store, plan.name, async (alarm) => {
-          await handlers.get(alarm.binding)?.alarm(alarm);
-        });
-        for (const [name, type] of Object.entries(plan.objects)) {
-          const object = namespace(
-            store,
-            name,
-            classes[type],
-            bindings,
-            plan.name,
-            alarms,
-          );
-          handlers.set(name, object);
-          bindings[name] = object.binding;
-        }
-        alarms.wake();
-      }
+      stopObjects = startDurableObjects(
+        store,
+        plan.name,
+        plan.objects,
+        classes,
+        bindings,
+      );
       if (assets?.binding)
         bindings[assets.binding] = {
           fetch: (input: RequestInfo, init?: RequestInit) =>
