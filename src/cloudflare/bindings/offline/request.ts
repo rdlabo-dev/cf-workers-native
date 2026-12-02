@@ -1,7 +1,7 @@
 import { platformNativeCall } from "../../../browser/fetch/native-network.js";
 import { Headers as WorkerHeaders } from "../../../browser/headers/index.js";
 import { omitsRequestCredentials } from "../../../browser/request/index.js";
-import { scopedCookie } from "../remote.js";
+import { scopedCookie } from "../cookies.js";
 
 const jars = new Map<string, Promise<string>>();
 function cookieOrigin(origin: string) {

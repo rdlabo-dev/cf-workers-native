@@ -1,3 +1,4 @@
+import { WakeTimer } from "./wake-timer.js";
 import type { OfflineStore } from "./store.js";
 export interface AlarmRecord {
   version: string;
@@ -13,33 +14,21 @@ export function alarmRecord(value: AlarmRecord | number | undefined) {
   return value;
 }
 export class LocalAlarms {
-  private timer?: ReturnType<typeof setTimeout>;
-  private closed = false;
-  private deadline = Infinity;
+  private readonly timer = new WakeTimer(
+    () => this.tick(),
+    "Offline alarm failed",
+    2000,
+  );
   constructor(
     private store: OfflineStore,
     private name: string,
     private fire: (alarm: Alarm) => Promise<void>,
   ) {}
   close() {
-    this.closed = true;
-    clearTimeout(this.timer);
+    this.timer.close();
   }
   wake(ms = 0) {
-    const next = Date.now() + Math.max(0, ms);
-    if (this.closed || next >= this.deadline) return;
-    this.deadline = next;
-    clearTimeout(this.timer);
-    this.timer = setTimeout(
-      () => {
-        this.deadline = Infinity;
-        void this.tick().catch((error) => {
-          if (!this.closed) console.error("Offline alarm failed", error);
-          this.wake(2000);
-        });
-      },
-      Math.min(2147483647, Math.max(0, ms)),
-    );
+    this.timer.wake(ms);
   }
   // The object dispatch lock covers the claim, handler and acknowledgement.
   async deliver(alarm: Alarm, run: (info: AlarmInfo) => Promise<void>) {
@@ -71,7 +60,8 @@ export class LocalAlarms {
       await run({ retryCount, isRetry: retryCount > 0 });
     } catch (error) {
       failed = true;
-      if (!this.closed) console.error("Offline alarm handler failed", error);
+      if (!this.timer.closed)
+        console.error("Offline alarm handler failed", error);
     }
     await this.store.transaction("readwrite", (store) => {
       const read = store.get(key);
@@ -89,7 +79,7 @@ export class LocalAlarms {
     await navigator.locks.request(
       "cf-workers-native/alarms/" + this.name,
       async () => {
-        if (this.closed) return;
+        if (this.timer.closed) return;
         const alarms = await this.store.transaction<Alarm[]>(
           "readonly",
           (store, done) => {
@@ -109,7 +99,7 @@ export class LocalAlarms {
           },
         );
         for (const alarm of alarms) {
-          if (this.closed) return;
+          if (this.timer.closed) return;
           if (alarm.due > Date.now()) this.wake(alarm.due - Date.now());
           else await this.fire(alarm);
         }
